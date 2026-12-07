@@ -10,6 +10,7 @@ A zero-dependency Node.js CLI for [`https://github.com/Yash19815/cli-ping`](http
 - [CLI commands](#cli-commands)
 - [Supported AI coding CLIs](#supported-ai-coding-clis)
 - [Architecture](#architecture)
+- [Folder documentation](#folder-documentation)
 - [Configuration and environment variables](#configuration-and-environment-variables)
 - [Mobile app setup](#mobile-app-setup)
 - [Testing and CI](#testing-and-ci)
@@ -26,6 +27,7 @@ A zero-dependency Node.js CLI for [`https://github.com/Yash19815/cli-ping`](http
 - **Auto-detection and non-destructive merging:** Scans `PATH` binaries and config directories for eight AI coding agents, preserving existing settings, unrelated hooks, and user-defined Codex `notify` entries.
 - **Public or self-hosted `ntfy`:** Supports `https://ntfy.sh` with generated `<prefix>-<16-hex>` topics as well as self-hosted `ntfy` servers (LAN or Tailscale) with automatic local LAN IPv4 detection and optional bearer token authentication.
 - **Per-session duration filter:** Suppresses completion alerts for replies shorter than `minSeconds` (10 seconds by default) while sending permission and input prompts immediately at high priority.
+- **One-step local server:** Optionally detects or installs Docker and runs `binwiederhier/ntfy` as a `cli-ping-ntfy` container on a port you choose (default `8085`).
 - **Standalone runtime copy:** Writes `~/.cli-ping/notify.mjs` and `~/.cli-ping/config.json` locally so hooks continue working after `npx` clears temporary cache directories.
 
 ## Tech stack and prerequisites
@@ -37,6 +39,7 @@ A zero-dependency Node.js CLI for [`https://github.com/Yash19815/cli-ping`](http
   - Node.js 18 or newer
   - At least one supported terminal AI coding CLI
   - The `ntfy` mobile app on Android or iPhone
+  - Docker (optional, only for the local container mode; the wizard can install it)
 
 ## Getting started
 
@@ -115,7 +118,7 @@ npx cli-ping --yes
 | Agent | Target path | Events wired | Merge behavior |
 | :--- | :--- | :--- | :--- |
 | **Claude Code** | `~/.claude/settings.json` | `UserPromptSubmit` (`Start`), `Stop` (`Done`), `Notification` (`Input`) | Preserves top-level keys, other hook events, and existing entries in the same event array |
-| **OpenAI Codex CLI** | `~/.codex/config.toml` | Top-level `notify` array (`Done`) | Inserts `notify` above the first `[table]` header; backs up any pre-existing user `notify` as `# [cli-ping backup]` and restores it on `--uninstall` |
+| **OpenAI Codex CLI** | `~/.codex/config.toml` | Top-level `notify` array (`Done`) | Inserts `notify` on the first line, outside any `[table]` (or replaces an existing cli-ping `notify` in place); backs up any pre-existing user `notify` as `# [cli-ping backup]` and restores it on `--uninstall` |
 | **Gemini CLI** | `~/.gemini/settings.json` | `BeforeAgent` (`Start`), `AfterAgent` (`Done`), `Notification` (`Input`) | Merges under `hooks` with `--json-stdout` so every invocation writes `{}` to `stdout` |
 | **GitHub Copilot CLI** | `~/.copilot/hooks/cli-ping.json` | `userPromptSubmitted` (`Start`), `sessionEnd` (`Done`) | Writes both `bash` (forward-slash paths) and `powershell` commands with `--json-stdout` and `timeoutSec: 10`; removes the file on `--uninstall` if empty |
 | **Cursor CLI** | `~/.cursor/hooks.json` | `beforeSubmitPrompt` (`Start`), `stop` (`Done`) | Preserves `version` and existing entries in `beforeSubmitPrompt` and `stop` with `--json-stdout` |
@@ -131,8 +134,10 @@ npx cli-ping --yes
 cli-ping/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml           # Matrix CI across Ubuntu, Windows, macOS (Node 18, 20, 22)
+│       ├── ci.yml           # Matrix CI across Ubuntu, Windows, macOS (Node 18, 20, 22)
+│       └── README.md
 ├── bin/
+│   ├── README.md
 │   └── cli-ping.mjs         # CLI entry point, flags, and interactive setup wizard
 ├── src/
 │   ├── adapters/
@@ -145,16 +150,21 @@ cli-ping/
 │   │   ├── opencode.mjs     # OpenCode (~/.config/opencode/plugins/cli-ping.js)
 │   │   ├── pi.mjs           # Pi Coding Agent (~/.pi/agent/extensions/cli-ping.js)
 │   │   ├── qoder.mjs        # Qoder CLI (~/.qoder/settings.json)
+│   │   ├── README.md
 │   │   └── shared.mjs       # Non-destructive JSON helpers and PATH binary lookup
+│   ├── docker.mjs           # Docker detect/install/start and local ntfy container
 │   ├── ntfy.mjs             # Topic generator, URL normalizer, LAN IPv4 detector, fetch() client
+│   ├── README.md
 │   ├── runner.mjs           # String template written to ~/.cli-ping/notify.mjs
 │   ├── toml.mjs             # Top-level TOML parser/merger for ~/.codex/config.toml
 │   └── ui.mjs               # Terminal styling, piped/TTY prompts, and numbered toggle list
 ├── test/
 │   ├── adapters.test.mjs    # Install, idempotency, merge, and uninstall tests for all 8 adapters
 │   ├── cli.test.mjs         # End-to-end CLI wizard, --status, --test, --uninstall, and HTTP tests
+│   ├── docker.test.mjs      # Port validation, install plans, and container start args (mocked spawn)
 │   ├── notify.test.mjs      # Duration filter, Input priority, truncation, and --json-stdout tests
 │   ├── ntfy.test.mjs        # LAN IPv4 detection, URL normalization, and topic generation tests
+│   ├── README.md
 │   └── toml.test.mjs        # Codex TOML merge, backup/restore, BOM, and multiline tests
 ├── CHANGELOG.md
 ├── LICENSE
@@ -192,6 +202,18 @@ If --json-stdout is set ──▶ Write `{}\n` to stdout
 ```
 
 `notify.mjs` extracts summary text from `message`, `last-assistant-message`, `last_assistant_message`, `prompt_response`, `summary`, `permission`, `title`, `reason`, or `notification_type`, collapses whitespace, and truncates to 240 characters. HTTP requests time out after 8 seconds (`AbortSignal.timeout(8000)`) and catch errors so an unreachable `ntfy` server never breaks the parent AI CLI. Timer files older than 24 hours are pruned automatically.
+
+## Folder documentation
+
+Each source folder has its own README with module-level detail:
+
+| Folder | Contents |
+| :--- | :--- |
+| [`bin/`](bin/README.md) | CLI entry point, flag dispatch, exit codes, and each wizard step |
+| [`src/`](src/README.md) | `docker.mjs`, `ntfy.mjs`, `runner.mjs`, `toml.mjs`, and `ui.mjs` APIs, plus the generated runner's behavior |
+| [`src/adapters/`](src/adapters/README.md) | Adapter interface, the four integration styles, hook ownership rules, and how to add a new CLI |
+| [`test/`](test/README.md) | What each test file covers, test isolation conventions, and how to add tests |
+| [`.github/workflows/`](.github/workflows/README.md) | CI matrix and reproducing CI failures locally |
 
 ## Configuration and environment variables
 
@@ -271,14 +293,16 @@ npx cli-ping@latest
 
 - **Active CLI session does not trigger notifications:** Most CLIs load hook files only at startup. Reload existing sessions (`claude --continue` after `/exit`, `codex resume --last` after `/quit`, or restart `gemini`, `copilot`, `cursor`, `qoder`, `opencode`, `pi`).
 - **No notifications arrive in self-hosted mode on phone:** Confirm your computer and phone are on the same LAN or Tailscale network, inbound TCP traffic is allowed through the host firewall on the `ntfy` port (e.g., `8085`), and AP/client isolation is disabled on your router.
+- **Local Docker container is unreachable from the phone:** Check `docker ps --filter name=cli-ping-ntfy` and `docker logs cli-ping-ntfy`. On Windows, allow the port through the firewall: `New-NetFirewallRule -DisplayName 'ntfy LAN 8085' -Direction Inbound -Protocol TCP -LocalPort 8085 -Action Allow`. Re-running the wizard replaces the container (`docker rm -f` then `docker run`).
+- **Docker daemon does not start:** The wizard tries Docker Desktop (Windows), `open -a Docker` (macOS), or `sudo systemctl start docker` (Linux) and waits up to 30 seconds, then asks you to start it manually.
 - **Invalid JSON error when merging an existing config:** `cli-ping` strips UTF-8 BOMs (`\uFEFF`) automatically, but refuses to overwrite malformed JSON files so user settings are not lost. Fix syntax errors in the reported config file and re-run `cli-ping`.
 
 ## Contributing
 
 1. Fork [`Yash19815/cli-ping`](https://github.com/Yash19815/cli-ping) and create a branch from `main`.
 2. Keep the package strictly zero-dependency (Node.js `>=18` built-ins only).
-3. Add or update tests under `test/*.test.mjs` and verify `npm test` passes.
-4. Update `CHANGELOG.md` and `README.md` if behavior, flags, or supported CLIs change.
+3. Add or update tests under `test/*.test.mjs` and verify `npm test` passes (see [`test/README.md`](test/README.md)).
+4. Update `CHANGELOG.md`, `README.md`, and the relevant folder README if behavior, flags, or supported CLIs change. To add a CLI, follow [`src/adapters/README.md`](src/adapters/README.md#adding-a-new-cli).
 
 ## Credits
 
