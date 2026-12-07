@@ -1,6 +1,6 @@
 {
   "name": "cli-ping",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zero-dependency CLI wizard and hook runner for zero-token mobile push notifications via ntfy across terminal AI coding agents.",
   "type": "module",
   "bin": {
