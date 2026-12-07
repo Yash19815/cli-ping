@@ -12,6 +12,7 @@ import {
 import { loadConfig } from "../src/notify.mjs";
 import {
   PUBLIC_NTFY_URL,
+  detectLocalLanIpv4,
   generateTopic,
   normalizeServerUrl,
   sendPush,
@@ -198,11 +199,16 @@ async function runWizard(home, yesMode) {
     const mode = await promptLine("Enter choice [1 or 2]", defaultMode);
 
     if (mode === "2") {
+      const detectedIp = detectLocalLanIpv4();
+      if (detectedIp) {
+        console.log(`  -> Detected local LAN IPv4: ${c.green(detectedIp)}`);
+      }
+      const detectedUrl = `http://${detectedIp || "192.168.1.100"}:8085`;
       while (true) {
         const defaultUrl =
           existingCfg?.serverUrl && existingCfg.serverUrl !== PUBLIC_NTFY_URL
             ? existingCfg.serverUrl
-            : "http://192.168.1.100:8085";
+            : detectedUrl;
         const rawUrl = await promptLine("Enter self-hosted ntfy base URL", defaultUrl);
         const normalized = normalizeServerUrl(rawUrl);
         if (normalized) {

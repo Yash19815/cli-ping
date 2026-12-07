@@ -78,6 +78,18 @@ Follow the interactive setup wizard:
 
 ---
 
+## Updating & Publishing a New Release
+
+To run tests, bump the package version, publish the latest code to npm, and push a git tag:
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\update-package.ps1
+```
+
+Optional flags: `-Bump minor` (or `major`), `-Otp <code>`, `-DryRun`, `-SkipPull`, `-SkipPush`.
+
+---
+
 ## Credits & Acknowledgments
 
 - **ntfy:** Built and maintained by **Philipp C. Heckel** ([`binwiederhier/ntfy`](https://github.com/binwiederhier/ntfy)). Special thanks for creating a simple, open-source, HTTP-based pub-sub notification service and mobile apps that make self-hosted and zero-friction push alerts possible.
