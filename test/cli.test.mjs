@@ -41,25 +41,22 @@ test("cli-ping --help and --version succeed", () => {
   assert.match(ver.stdout.trim(), /^\d+\.\d+\.\d+/);
 });
 
-test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", () => {
+test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-e2e-"));
-  // Create fake config dirs so Claude Code and Gemini CLI are auto-detected
+  // Create fake config dirs so Claude Code (#1) and Gemini CLI (#3) are auto-detected
   fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
   fs.mkdirSync(path.join(home, ".gemini"), { recursive: true });
 
   try {
-    // Non-TTY wizard answers:
-    // 1) Server mode: 2 (custom URL so test notification hits unreachable localhost quickly without external network)
-    // 2) Custom URL: http://127.0.0.1:1
-    // 3) Auth token: (blank)
-    // 4) Prefix: dev
-    // 5) Multi-select fallback: (enter to accept detected defaults: Claude & Gemini)
-    // 6) Min duration: 15
-    const answers = ["2", "http://127.0.0.1:1", "", "dev", "", "15", ""].join("\n");
-    const setup = spawnSync(process.execPath, [CLI_BIN], {
+    // Wizard step order:
+    // Step 1 (multi-select): "" (accept detected Claude + Gemini)
+    // Step 2 (server mode): "2" (custom URL), "http://127.0.0.1:1", "" (blank token)
+    // Step 3 (topic): "dev"
+    // Step 4 (minSeconds): "15"
+    const answers = ["", "2", "http://127.0.0.1:1", "", "dev", "15"].join("\n");
+    const setup = await runAsync([], {
       input: answers,
-      env: { ...process.env, CLI_PING_HOME: home, NO_COLOR: "1" },
-      encoding: "utf8",
+      env: { CLI_PING_HOME: home, NO_COLOR: "1" },
     });
 
     assert.equal(setup.status, 0, setup.stderr);
@@ -71,7 +68,7 @@ test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", (
     const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
     assert.equal(cfg.serverUrl, "http://127.0.0.1:1");
     assert.match(cfg.topic, /^dev-[0-9a-f]{16}$/);
-    assert.equal(cfg.minDurationSec, 15);
+    assert.equal(cfg.minSeconds, 15);
     assert.ok(cfg.agents.includes("claude"));
     assert.ok(cfg.agents.includes("gemini"));
 
@@ -116,7 +113,7 @@ test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", (
   }
 });
 
-test("cli-ping dispatches live HTTP push notifications for wizard and --test", async () => {
+test("cli-ping dispatches live HTTP push notifications for wizard (with toggle) and --test", async () => {
   const received = [];
   const server = http.createServer((req, res) => {
     const chunks = [];
@@ -138,12 +135,18 @@ test("cli-ping dispatches live HTTP push notifications for wizard and --test", a
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-http-"));
 
   try {
+    // Step 1: "none" clears, "2" toggles Codex CLI, "" confirms
+    // Step 2: "2", URL, token
+    // Step 3: "work"
+    // Step 4: "10"
     const answers = [
+      "none",
+      "2",
+      "",
       "2",
       `http://127.0.0.1:${port}`,
       "secret-token",
       "work",
-      "none",
       "10",
     ].join("\n");
 
@@ -156,6 +159,7 @@ test("cli-ping dispatches live HTTP push notifications for wizard and --test", a
     assert.match(received[0].url, /^\/work-[0-9a-f]{16}$/);
     assert.equal(received[0].headers.authorization, "Bearer secret-token");
     assert.equal(received[0].headers.title, "cli-ping Setup Complete");
+    assert.equal(fs.existsSync(path.join(home, ".codex", "config.toml")), true);
 
     const testCmd = await runAsync(["--test"], {
       env: { CLI_PING_HOME: home, NO_COLOR: "1" },

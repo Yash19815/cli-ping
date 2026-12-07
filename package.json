@@ -1,13 +1,13 @@
 {
   "name": "cli-ping",
   "version": "1.0.2",
-  "description": "Zero-dependency CLI wizard and hook runner for zero-token mobile push notifications via ntfy across terminal AI coding agents.",
+  "description": "Zero-dependency Node.js CLI for zero-token mobile push notifications via ntfy across terminal AI coding agents.",
   "type": "module",
   "bin": {
     "cli-ping": "./bin/cli-ping.mjs"
   },
   "exports": {
-    ".": "./src/adapters.mjs"
+    ".": "./src/adapters/index.mjs"
   },
   "files": [
     "bin/",
@@ -15,25 +15,32 @@
     "README.md",
     "LICENSE"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Yash19815/cli-ping.git"
+  },
+  "homepage": "https://github.com/Yash19815/cli-ping#readme",
+  "bugs": {
+    "url": "https://github.com/Yash19815/cli-ping/issues"
+  },
   "scripts": {
     "start": "node ./bin/cli-ping.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test"
   },
   "keywords": [
-    "cli",
+    "cli-ping",
     "ntfy",
     "push-notifications",
     "claude-code",
-    "codex",
+    "codex-cli",
     "gemini-cli",
-    "copilot-cli",
-    "cursor-cli",
-    "qoder",
     "opencode",
-    "pi",
+    "cursor-cli",
+    "copilot-cli",
     "ai-agents",
     "hooks"
   ],
+  "author": "Yash Gedia",
   "license": "MIT",
   "engines": {
     "node": ">=18.0.0"

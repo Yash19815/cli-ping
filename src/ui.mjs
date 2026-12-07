@@ -1,4 +1,3 @@
-import readline from "node:readline";
 import readlinePromises from "node:readline/promises";
 
 const useColor =
@@ -98,115 +97,65 @@ export async function promptConfirm(question, defaultYes = true) {
 }
 
 /**
- * Interactive multi-select checkbox list.
- * Uses raw-mode Up/Down + Space + Enter on TTYs, and falls back to
- * comma-separated numeric selection via readline/promises when non-TTY.
+ * Numbered multi-select toggle list using node:readline/promises.
+ * Supports toggling comma-separated indices (e.g. "1,3"), "a" (detected),
+ * "all", "none", and pressing Enter with empty input to confirm.
  */
 export async function multiSelect(title, items) {
-  if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stdin.setRawMode) {
-    return multiSelectFallback(title, items);
-  }
-
   const selected = new Set(
     items.map((item, idx) => (item.selected ? idx : -1)).filter((i) => i >= 0)
   );
-  let cursor = 0;
-  let renderedLines = 0;
+  const detectedIndices = items
+    .map((item, idx) => (item.detected ? idx : -1))
+    .filter((i) => i >= 0);
 
-  const render = () => {
-    if (renderedLines > 0) {
-      process.stdout.write(`\x1b[${renderedLines}A\x1b[0J`);
-    }
-    const lines = [
-      c.yellow(title),
-      c.dim("  Use Up/Down to move, Space to toggle, 'a' for all/none, Enter to confirm"),
-    ];
-    for (let i = 0; i < items.length; i += 1) {
-      const item = items[i];
-      const pointer = i === cursor ? c.cyan(">") : " ";
-      const box = selected.has(i) ? c.green("[x]") : "[ ]";
-      const label = i === cursor ? c.bold(item.label) : item.label;
+  const printList = () => {
+    console.log(c.yellow(title));
+    items.forEach((item, idx) => {
+      const box = selected.has(idx) ? c.green("[x]") : "[ ]";
       const hint = item.hint ? ` ${c.dim(item.hint)}` : "";
-      lines.push(`  ${pointer} ${box} ${label}${hint}`);
-    }
-    const output = `${lines.join("\n")}\n`;
-    process.stdout.write(output);
-    renderedLines = lines.length;
+      console.log(`  [${idx + 1}] ${box} ${item.label}${hint}`);
+    });
   };
 
-  readline.emitKeypressEvents(process.stdin);
-  const wasRaw = process.stdin.isRaw;
-  process.stdin.setRawMode(true);
-  process.stdin.resume();
+  while (true) {
+    printList();
+    const raw = await promptLine(
+      "Toggle numbers (e.g. 1,3), 'a' (detected), 'all', 'none', or Enter to confirm",
+      "__CONFIRM__"
+    );
 
-  try {
-    render();
+    if (raw === "__CONFIRM__" || raw === "") {
+      return items.filter((_, idx) => selected.has(idx)).map((it) => it.value);
+    }
 
-    return await new Promise((resolve, reject) => {
-      const cleanup = () => {
-        process.stdin.removeListener("keypress", onKeypress);
-      };
+    const lower = raw.toLowerCase();
+    if (lower === "a") {
+      selected.clear();
+      for (const idx of detectedIndices) selected.add(idx);
+      continue;
+    }
+    if (lower === "all") {
+      items.forEach((_, idx) => selected.add(idx));
+      continue;
+    }
+    if (lower === "none") {
+      selected.clear();
+      continue;
+    }
 
-      const onKeypress = (str, key) => {
-        if (key?.ctrl && key.name === "c") {
-          cleanup();
-          reject(new Error("ABORTED"));
-          return;
-        }
-        if (key?.name === "return" || key?.name === "enter") {
-          cleanup();
-          resolve(items.filter((_, idx) => selected.has(idx)).map((it) => it.value));
-          return;
-        }
-        if (key?.name === "up" || str === "k") {
-          cursor = (cursor - 1 + items.length) % items.length;
-          render();
-        } else if (key?.name === "down" || str === "j") {
-          cursor = (cursor + 1) % items.length;
-          render();
-        } else if (str === " ") {
-          if (selected.has(cursor)) selected.delete(cursor);
-          else selected.add(cursor);
-          render();
-        } else if (str === "a" || str === "A") {
-          if (selected.size === items.length) selected.clear();
-          else items.forEach((_, idx) => selected.add(idx));
-          render();
-        }
-      };
-
-      process.stdin.on("keypress", onKeypress);
-    });
-  } finally {
-    process.stdin.setRawMode(Boolean(wasRaw));
-    process.stdin.pause();
-  }
-}
-
-async function multiSelectFallback(title, items) {
-  console.log(title);
-  items.forEach((item, idx) => {
-    const mark = item.selected ? "*" : " ";
-    const hint = item.hint ? ` ${item.hint}` : "";
-    console.log(`  [${idx + 1}] (${mark}) ${item.label}${hint}`);
-  });
-  const defaultIndices = items
-    .map((it, idx) => (it.selected ? String(idx + 1) : null))
-    .filter(Boolean)
-    .join(",");
-
-  const raw = await promptLine(
-    "Enter numbers separated by commas (or 'none')",
-    defaultIndices || "none"
-  );
-  if (raw.toLowerCase() === "none") return [];
-
-  const chosen = new Set();
-  for (const part of raw.split(",")) {
-    const num = Number.parseInt(part.trim(), 10);
-    if (Number.isInteger(num) && num >= 1 && num <= items.length) {
-      chosen.add(num - 1);
+    let toggled = false;
+    for (const part of raw.split(",")) {
+      const num = Number.parseInt(part.trim(), 10);
+      if (Number.isInteger(num) && num >= 1 && num <= items.length) {
+        const idx = num - 1;
+        if (selected.has(idx)) selected.delete(idx);
+        else selected.add(idx);
+        toggled = true;
+      }
+    }
+    if (!toggled) {
+      console.log(c.red("  Enter valid numbers (1-" + items.length + "), 'a', 'all', 'none', or Enter."));
     }
   }
-  return items.filter((_, idx) => chosen.has(idx)).map((it) => it.value);
 }

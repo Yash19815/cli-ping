@@ -3,13 +3,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { extractMessage, notifyEvent } from "../src/notify.mjs";
+import { buildRunnerScript } from "../src/runner.mjs";
 
-function makeTempEnv(minDurationSec = 10) {
+function makeTempEnv(minSeconds = 10) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-notify-"));
   const dir = path.join(home, ".cli-ping");
   fs.mkdirSync(dir, { recursive: true });
+  const runnerPath = path.join(dir, "notify.mjs");
+  fs.writeFileSync(runnerPath, buildRunnerScript(), "utf8");
   fs.writeFileSync(
     path.join(dir, "config.json"),
     JSON.stringify({
@@ -17,15 +20,16 @@ function makeTempEnv(minDurationSec = 10) {
       serverUrl: "https://ntfy.sh",
       topic: "test-1234567890abcdef",
       endpoint: "https://ntfy.sh/test-1234567890abcdef",
-      minDurationSec,
+      minSeconds,
     }),
     "utf8"
   );
-  return home;
+  return { home, runnerPath };
 }
 
-test("notifyEvent filters short completions under minDurationSec and alerts on >= minDurationSec", async () => {
-  const home = makeTempEnv(10);
+test("generated notify.mjs filters short completions under minSeconds and alerts on >= minSeconds", async () => {
+  const { home, runnerPath } = makeTempEnv(10);
+  const { notifyEvent } = await import(pathToFileURL(runnerPath).href);
   const calls = [];
   const mockFetch = async (url, init) => {
     calls.push({ url, init });
@@ -33,7 +37,7 @@ test("notifyEvent filters short completions under minDurationSec and alerts on >
   };
 
   try {
-    // 1. Start at t=1000, Done at t=6000 (5s < 10s) -> skipped
+    // 1. Start at t=1000 -> writes timers/<sanitized-session-id>.txt
     const rStart = await notifyEvent({
       agent: "Claude Code",
       event: "Start",
@@ -43,7 +47,12 @@ test("notifyEvent filters short completions under minDurationSec and alerts on >
       nowMs: 1000,
     });
     assert.equal(rStart.reason, "timer_started");
+    assert.equal(
+      fs.existsSync(path.join(home, ".cli-ping", "timers", "sess-1.txt")),
+      true
+    );
 
+    // Done at t=6000 (5s < 10s) -> skipped
     const rFast = await notifyEvent({
       agent: "Claude Code",
       event: "Done",
@@ -97,32 +106,39 @@ test("notifyEvent filters short completions under minDurationSec and alerts on >
     const rCodex = await notifyEvent({
       agent: "Codex CLI",
       event: "Done",
-      payload: { "last-assistant-message": "Tests updated" },
+      payload: { prompt_response: "Tests updated" },
       homeDir: home,
       fetchImpl: mockFetch,
       nowMs: 30000,
     });
     assert.equal(rCodex.sent, true);
     assert.equal(calls.length, 3);
+    assert.equal(calls[2].init.body, "Tests updated");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
-test("extractMessage truncates long payloads to 240 chars", () => {
-  const longText = "a".repeat(300);
-  const msg = extractMessage("Done", { message: longText });
-  assert.equal(msg.length, 240);
-  assert.ok(msg.endsWith("..."));
+test("extractMessage truncates long payloads to 240 chars", async () => {
+  const { home, runnerPath } = makeTempEnv(10);
+  try {
+    const { extractMessage } = await import(pathToFileURL(runnerPath).href);
+    const longText = "a".repeat(300);
+    const msg = extractMessage("Done", { message: longText });
+    assert.equal(msg.length, 240);
+    assert.ok(msg.endsWith("..."));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
-test("notify.mjs outputs {} on stdout when --json-stdout is set", () => {
-  const home = makeTempEnv(10);
+test("generated notify.mjs outputs {} on stdout when --json-stdout is set", () => {
+  const { home, runnerPath } = makeTempEnv(10);
   try {
     const res = spawnSync(
       process.execPath,
       [
-        path.resolve("src/notify.mjs"),
+        runnerPath,
         "--agent",
         "Gemini CLI",
         "--event",

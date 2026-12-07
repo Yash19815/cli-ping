@@ -1,26 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+
+export const RUNNER_TEMPLATE = `import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
 import { pathToFileURL } from "node:url";
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const STALE_TIMER_MS = 24 * 60 * 60 * 1000;
 const MAX_MESSAGE_LEN = 240;
 
-/** Resolve the user's home directory, allowing CLI_PING_HOME override for tests. */
 export function resolveHomeDir(homeDir) {
   return homeDir || process.env.CLI_PING_HOME || os.homedir();
 }
 
-/** Read and parse ~/.cli-ping/config.json, stripping any UTF-8 BOM. */
 export function loadConfig(homeDir) {
   const configPath = path.join(resolveHomeDir(homeDir), ".cli-ping", "config.json");
   if (!fs.existsSync(configPath)) return null;
-  const raw = fs.readFileSync(configPath, "utf8").replace(/^\uFEFF/, "");
+  const raw = fs.readFileSync(configPath, "utf8").replace(/^\\uFEFF/, "");
   return JSON.parse(raw);
 }
 
-/** Sanitize a string for safe use in timer filenames. */
 function sanitizeKey(value, fallback = "default") {
   const cleaned = String(value || "")
     .trim()
@@ -28,7 +29,6 @@ function sanitizeKey(value, fallback = "default") {
   return cleaned || fallback;
 }
 
-/** Remove timer files older than 24 hours so timers/ stays tidy. */
 function pruneStaleTimers(timerDir, nowMs) {
   try {
     const entries = fs.readdirSync(timerDir, { withFileTypes: true });
@@ -45,7 +45,6 @@ function pruneStaleTimers(timerDir, nowMs) {
   }
 }
 
-/** Extract a concise single-line notification body from an agent hook payload. */
 export function extractMessage(event, data) {
   let message =
     event === "Input"
@@ -57,28 +56,36 @@ export function extractMessage(event, data) {
       data.message ||
       data["last-assistant-message"] ||
       data.last_assistant_message ||
+      data.prompt_response ||
       data.summary ||
-      (data.permission ? `Permission requested: ${data.permission}` : "") ||
+      (data.permission ? \`Permission requested: \${data.permission}\` : "") ||
       data.title ||
-      (data.reason ? `Stopped: ${data.reason}` : "") ||
-      (data.notification_type ? `Notification: ${data.notification_type}` : "");
+      (data.reason ? \`Stopped: \${data.reason}\` : "") ||
+      (data.notification_type ? \`Notification: \${data.notification_type}\` : "");
 
     if (candidate) {
       message = String(candidate);
     }
   }
 
-  const normalized = message.replace(/\s+/g, " ").trim();
+  const normalized = message.replace(/\\s+/g, " ").trim();
   if (normalized.length > MAX_MESSAGE_LEN) {
-    return `${normalized.slice(0, MAX_MESSAGE_LEN - 3)}...`;
+    return \`\${normalized.slice(0, MAX_MESSAGE_LEN - 3)}...\`;
   }
   return normalized || "Task finished";
 }
 
-/**
- * Process a single agent lifecycle event (Start, Done, or Input).
- * Handles per-session duration filtering and dispatches an ntfy HTTP POST.
- */
+function safeJsonParse(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.replace(/^\\uFEFF/, "").trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+}
+
 export async function notifyEvent({
   agent = "AI Agent",
   event = "Done",
@@ -96,20 +103,21 @@ export async function notifyEvent({
   const endpoint =
     config.endpoint ||
     (config.serverUrl && config.topic
-      ? `${String(config.serverUrl).replace(/\/+$/, "")}/${config.topic}`
+      ? \`\${String(config.serverUrl).replace(/\\/+$/, "")}/\${config.topic}\`
       : "");
   if (!endpoint) {
     return { sent: false, skipped: true, reason: "missing_endpoint" };
   }
 
   const data = typeof payload === "string" ? safeJsonParse(payload) : payload;
-  const sessionId =
-    data?.session_id || data?.sessionId || data?.sessionID || "default";
+  const rawSessionId = data?.session_id || data?.sessionId || data?.sessionID || "";
   const agentKey = sanitizeKey(agent, "agent");
-  const sessionKey = sanitizeKey(sessionId, "default");
+  const sessionKey = rawSessionId
+    ? sanitizeKey(rawSessionId, \`\${agentKey}_default\`)
+    : \`\${agentKey}_default\`;
 
   const timerDir = path.join(home, ".cli-ping", "timers");
-  const timerFile = path.join(timerDir, `${agentKey}_${sessionKey}.txt`);
+  const timerFile = path.join(timerDir, \`\${sessionKey}.txt\`);
 
   if (event === "Start") {
     fs.mkdirSync(timerDir, { recursive: true });
@@ -117,13 +125,11 @@ export async function notifyEvent({
       fs.writeFileSync(timerFile, String(nowMs), "utf8");
     }
     pruneStaleTimers(timerDir, nowMs);
-    return { sent: false, skipped: false, reason: "timer_started" };
+    return { sent: false, skipped: false, reason: "timer_started", timerFile };
   }
 
-  const minDurationSec =
-    typeof config.minDurationSec === "number" && config.minDurationSec >= 0
-      ? config.minDurationSec
-      : 10;
+  const rawMin = config.minSeconds ?? config.minDurationSec ?? 10;
+  const minSeconds = typeof rawMin === "number" && rawMin >= 0 ? rawMin : 10;
 
   if (event === "Done" && fs.existsSync(timerFile)) {
     let startMs = Number.NaN;
@@ -135,15 +141,15 @@ export async function notifyEvent({
     }
 
     if (
-      minDurationSec > 0 &&
+      minSeconds > 0 &&
       Number.isFinite(startMs) &&
-      nowMs - startMs < minDurationSec * 1000
+      nowMs - startMs < minSeconds * 1000
     ) {
       return { sent: false, skipped: true, reason: "below_min_duration" };
     }
   }
 
-  const title = `${agent} - ${event}`;
+  const title = \`\${agent} - \${event}\`;
   const body = extractMessage(event, data);
   const isInput = event === "Input";
   const headers = {
@@ -152,7 +158,7 @@ export async function notifyEvent({
     Tags: isInput ? "warning" : "white_check_mark",
   };
   if (config.authToken) {
-    headers.Authorization = `Bearer ${config.authToken}`;
+    headers.Authorization = \`Bearer \${config.authToken}\`;
   }
 
   const response = await fetchImpl(endpoint, {
@@ -163,21 +169,10 @@ export async function notifyEvent({
   });
 
   if (!response.ok) {
-    throw new Error(`ntfy HTTP ${response.status} ${response.statusText}`.trim());
+    throw new Error(\`ntfy HTTP \${response.status} \${response.statusText || ""}\`.trim());
   }
 
   return { sent: true, title, body, endpoint };
-}
-
-function safeJsonParse(raw) {
-  if (!raw || typeof raw !== "string") return null;
-  const trimmed = raw.replace(/^\uFEFF/, "").trim();
-  if (!trimmed) return null;
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    return null;
-  }
 }
 
 function parseCliArgs(argv) {
@@ -255,10 +250,10 @@ async function main() {
       payload,
     });
   } catch {
-    // Keep agent lifecycle non-blocking even if ntfy is unreachable
+    // Never break the parent AI CLI
   } finally {
     if (args.jsonStdout) {
-      process.stdout.write("{}\n");
+      process.stdout.write("{}\\n");
     }
   }
 }
@@ -269,4 +264,20 @@ const isMain =
 
 if (isMain) {
   await main();
+}
+`;
+
+export function buildRunnerScript() {
+  return RUNNER_TEMPLATE;
+}
+
+export function resolveHomeDir(homeDir) {
+  return homeDir || process.env.CLI_PING_HOME || os.homedir();
+}
+
+export function loadConfig(homeDir) {
+  const configPath = path.join(resolveHomeDir(homeDir), ".cli-ping", "config.json");
+  if (!fs.existsSync(configPath)) return null;
+  const raw = fs.readFileSync(configPath, "utf8").replace(/^\uFEFF/, "");
+  return JSON.parse(raw);
 }

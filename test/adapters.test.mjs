@@ -4,11 +4,25 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { pathToFileURL } from "node:url";
-import { CLI_ADAPTERS, findBinaryOnPath } from "../src/adapters.mjs";
+import { CLI_ADAPTERS, findBinaryOnPath } from "../src/adapters/index.mjs";
+import { buildRunnerScript } from "../src/runner.mjs";
 
 function makeTempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-adapters-"));
 }
+
+test("All 8 adapters export required interface properties", () => {
+  assert.equal(CLI_ADAPTERS.length, 8);
+  for (const adapter of CLI_ADAPTERS) {
+    assert.equal(typeof adapter.id, "string");
+    assert.equal(typeof adapter.name, "string");
+    assert.equal(typeof adapter.configDisplay, "string");
+    assert.equal(typeof adapter.reloadHint, "string");
+    assert.equal(typeof adapter.detect, "function");
+    assert.equal(typeof adapter.install, "function");
+    assert.equal(typeof adapter.uninstall, "function");
+  }
+});
 
 test("Claude, Gemini, and Qoder adapters merge non-destructively and uninstall cleanly", () => {
   const home = makeTempHome();
@@ -36,6 +50,7 @@ test("Claude, Gemini, and Qoder adapters merge non-destructively and uninstall c
     );
 
     const claude = CLI_ADAPTERS.find((a) => a.id === "claude");
+    assert.equal(claude.detect(home, ""), true);
     claude.install(home, notifyScript);
     assert.equal(claude.isConfigured(home), true);
 
@@ -57,42 +72,90 @@ test("Claude, Gemini, and Qoder adapters merge non-destructively and uninstall c
     assert.equal(claudeAfter.hooks.Stop.length, 1);
     assert.equal(claudeAfter.hooks.Stop[0].hooks[0].command, "echo user-stop");
 
-    // Gemini CLI checks --json-stdout flag
+    // Gemini CLI checks --json-stdout flag and preserves existing keys
     const gemini = CLI_ADAPTERS.find((a) => a.id === "gemini");
+    fs.mkdirSync(path.dirname(gemini.targetPath(home)), { recursive: true });
+    fs.writeFileSync(
+      gemini.targetPath(home),
+      JSON.stringify({ theme: "Default" }, null, 2),
+      "utf8"
+    );
     gemini.install(home, notifyScript);
     assert.equal(gemini.isConfigured(home), true);
     const geminiCfg = JSON.parse(fs.readFileSync(gemini.targetPath(home), "utf8"));
+    assert.equal(geminiCfg.theme, "Default");
     assert.ok(geminiCfg.hooks.BeforeAgent[0].hooks[0].command.includes("--json-stdout"));
     assert.ok(geminiCfg.hooks.AfterAgent[0].hooks[0].command.includes("--json-stdout"));
     assert.ok(geminiCfg.hooks.Notification[0].hooks[0].command.includes("--json-stdout"));
     assert.equal(gemini.uninstall(home), true);
     assert.equal(gemini.isConfigured(home), false);
+    assert.equal(JSON.parse(fs.readFileSync(gemini.targetPath(home), "utf8")).theme, "Default");
 
     // Qoder CLI
     const qoder = CLI_ADAPTERS.find((a) => a.id === "qoder");
+    fs.mkdirSync(path.dirname(qoder.targetPath(home)), { recursive: true });
+    fs.writeFileSync(
+      qoder.targetPath(home),
+      JSON.stringify({ locale: "en" }, null, 2),
+      "utf8"
+    );
     qoder.install(home, notifyScript);
     assert.equal(qoder.isConfigured(home), true);
     assert.equal(qoder.uninstall(home), true);
     assert.equal(qoder.isConfigured(home), false);
+    assert.equal(JSON.parse(fs.readFileSync(qoder.targetPath(home), "utf8")).locale, "en");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
-test("Copilot and Cursor adapters merge and uninstall cleanly", () => {
+test("Codex adapter merges top-level notify without disturbing TOML sections", () => {
+  const home = makeTempHome();
+  const notifyScript = path.join(home, ".cli-ping", "notify.mjs");
+
+  try {
+    const codex = CLI_ADAPTERS.find((a) => a.id === "codex");
+    const codexPath = codex.targetPath(home);
+    fs.mkdirSync(path.dirname(codexPath), { recursive: true });
+    fs.writeFileSync(
+      codexPath,
+      'notify = ["echo", "old"]\n\n[mcp_servers.docs]\ncommand = "npx"\n',
+      "utf8"
+    );
+
+    codex.install(home, notifyScript);
+    codex.install(home, notifyScript);
+    assert.equal(codex.isConfigured(home), true);
+
+    const installed = fs.readFileSync(codexPath, "utf8");
+    assert.ok(installed.indexOf("notify = [") < installed.indexOf("[mcp_servers.docs]"));
+    assert.equal((installed.match(/^notify\s*=/gm) || []).length, 1);
+
+    assert.equal(codex.uninstall(home), true);
+    assert.equal(codex.isConfigured(home), false);
+    const restored = fs.readFileSync(codexPath, "utf8");
+    assert.ok(restored.includes('notify = ["echo", "old"]'));
+    assert.ok(restored.includes("[mcp_servers.docs]"));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Copilot and Cursor adapters merge with --json-stdout and uninstall cleanly", () => {
   const home = makeTempHome();
   const notifyScript = path.join(home, ".cli-ping", "notify.mjs");
 
   try {
     const copilot = CLI_ADAPTERS.find((a) => a.id === "copilot");
     copilot.install(home, notifyScript);
+    copilot.install(home, notifyScript);
     assert.equal(copilot.isConfigured(home), true);
     const copilotCfg = JSON.parse(fs.readFileSync(copilot.targetPath(home), "utf8"));
     assert.equal(copilotCfg.version, 1);
     assert.equal(copilotCfg.hooks.userPromptSubmitted.length, 1);
     assert.equal(copilotCfg.hooks.sessionEnd.length, 1);
-    assert.ok(copilotCfg.hooks.sessionEnd[0].bash);
-    assert.ok(copilotCfg.hooks.sessionEnd[0].powershell);
+    assert.ok(copilotCfg.hooks.sessionEnd[0].bash.includes("--json-stdout"));
+    assert.ok(copilotCfg.hooks.sessionEnd[0].powershell.includes("--json-stdout"));
     assert.equal(copilot.uninstall(home), true);
     assert.equal(fs.existsSync(copilot.targetPath(home)), false);
 
@@ -109,9 +172,11 @@ test("Copilot and Cursor adapters merge and uninstall cleanly", () => {
     );
     const cursor = CLI_ADAPTERS.find((a) => a.id === "cursor");
     cursor.install(home, notifyScript);
+    cursor.install(home, notifyScript);
     assert.equal(cursor.isConfigured(home), true);
     const cursorCfg = JSON.parse(fs.readFileSync(cursorPath, "utf8"));
     assert.equal(cursorCfg.hooks.stop.length, 2);
+    assert.ok(cursorCfg.hooks.beforeSubmitPrompt[0].command.includes("--json-stdout"));
     assert.equal(cursor.uninstall(home), true);
     const cursorAfter = JSON.parse(fs.readFileSync(cursorPath, "utf8"));
     assert.equal(cursorAfter.hooks.stop.length, 1);
@@ -125,10 +190,7 @@ test("OpenCode and Pi Coding Agent plugins install valid ESM and uninstall clean
   const home = makeTempHome();
   const notifyScript = path.join(home, ".cli-ping", "notify.mjs");
   fs.mkdirSync(path.dirname(notifyScript), { recursive: true });
-  fs.copyFileSync(
-    path.resolve("src/notify.mjs"),
-    notifyScript
-  );
+  fs.writeFileSync(notifyScript, buildRunnerScript(), "utf8");
 
   try {
     const opencode = CLI_ADAPTERS.find((a) => a.id === "opencode");
@@ -137,9 +199,17 @@ test("OpenCode and Pi Coding Agent plugins install valid ESM and uninstall clean
     const ocMod = await import(pathToFileURL(ocPath).href);
     const pluginInstance = await ocMod.default();
     assert.equal(typeof pluginInstance.event, "function");
-    // Invoke event without config present (should be non-blocking no-op)
     await pluginInstance.event({
       event: { type: "session.created", properties: { sessionID: "s1" } },
+    });
+    await pluginInstance.event({
+      event: {
+        type: "message.updated",
+        properties: { info: { role: "user", sessionID: "s1" } },
+      },
+    });
+    await pluginInstance.event({
+      event: { type: "permission.updated", properties: { sessionID: "s1", status: "pending" } },
     });
     assert.equal(opencode.uninstall(home), true);
     assert.equal(opencode.isConfigured(home), false);
@@ -171,7 +241,7 @@ test("findBinaryOnPath detects binaries on custom PATH", () => {
     const filename = process.platform === "win32" ? "claude.cmd" : "claude";
     fs.writeFileSync(path.join(binDir, filename), "", "utf8");
     const found = findBinaryOnPath(["claude"], binDir);
-    assert.ok(found && found.endsWith(filename));
+    assert.ok(found && found.toLowerCase().endsWith(filename));
     assert.equal(findBinaryOnPath(["nonexistent-tool-xyz"], binDir), null);
   } finally {
     fs.rmSync(binDir, { recursive: true, force: true });

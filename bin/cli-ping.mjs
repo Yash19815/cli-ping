@@ -8,8 +8,8 @@ import {
   detectAdapters,
   getHomeDir,
   getNotifyScriptPath,
-} from "../src/adapters.mjs";
-import { loadConfig } from "../src/notify.mjs";
+} from "../src/adapters/index.mjs";
+import { buildRunnerScript, loadConfig } from "../src/runner.mjs";
 import {
   PUBLIC_NTFY_URL,
   detectLocalLanIpv4,
@@ -53,10 +53,9 @@ function getCliPingDir(home) {
 }
 
 function installRunner(home) {
-  const srcRunner = path.join(PKG_ROOT, "src", "notify.mjs");
   const destRunner = getNotifyScriptPath(home);
   fs.mkdirSync(path.dirname(destRunner), { recursive: true });
-  fs.copyFileSync(srcRunner, destRunner);
+  fs.writeFileSync(destRunner, buildRunnerScript(), "utf8");
   if (process.platform !== "win32") {
     try {
       fs.chmodSync(destRunner, 0o755);
@@ -85,12 +84,13 @@ async function runStatus(home) {
   console.log("");
 
   if (cfg) {
+    const minSec = cfg.minSeconds ?? cfg.minDurationSec ?? 10;
     console.log(`  Config       : ${path.join(getCliPingDir(home), "config.json")}`);
     console.log(`  Runner       : ${runnerPath} ${runnerExists ? c.green("(ok)") : c.red("(missing)")}`);
     console.log(`  Server URL   : ${cfg.serverUrl}`);
     console.log(`  Topic        : ${c.yellow(cfg.topic)}`);
     console.log(`  Endpoint     : ${cfg.endpoint}`);
-    console.log(`  Min Duration : ${cfg.minDurationSec ?? 10}s (permission/input alerts always immediate)`);
+    console.log(`  Min Duration : ${minSec}s (permission/input alerts always immediate)`);
   } else {
     console.log(c.yellow("  Not configured yet. Run `npx cli-ping` to set up."));
   }
@@ -186,12 +186,39 @@ async function runWizard(home, yesMode) {
 
   const existingCfg = loadConfig(home);
 
-  // Step 1: Server Mode
+  // Step 1: Auto-detect & multi-select installed AI CLIs
+  const detection = detectAdapters(home);
+  let selectedIds;
+
+  if (yesMode) {
+    selectedIds = detection.filter((d) => d.detected).map((d) => d.adapter.id);
+  } else {
+    const items = detection.map((d) => {
+      const tags = [];
+      if (d.detected) tags.push(`detected via ${d.detectedVia}`);
+      if (d.configured) tags.push("already configured");
+      return {
+        label: d.adapter.name,
+        hint: tags.length ? `(${tags.join(", ")})` : "(not detected)",
+        value: d.adapter.id,
+        detected: d.detected,
+        selected: d.detected || d.configured,
+      };
+    });
+
+    selectedIds = await multiSelect(
+      "STEP 1: Select AI CLIs to configure",
+      items
+    );
+  }
+
+  // Step 2: Server Mode
   let serverUrl = PUBLIC_NTFY_URL;
   let authToken = "";
 
   if (!yesMode) {
-    console.log(c.yellow("STEP 1: Choose ntfy Server"));
+    console.log("");
+    console.log(c.yellow("STEP 2: Choose ntfy Server"));
     console.log("  [1] Public ntfy.sh (Recommended — works anywhere over Wi-Fi & 5G/LTE)");
     console.log("  [2] Self-hosted ntfy server (custom URL)");
     const defaultMode =
@@ -224,13 +251,13 @@ async function runWizard(home, yesMode) {
     }
   }
 
-  // Step 2: Topic
+  // Step 3: Topic
   let topic;
   if (yesMode) {
     topic = existingCfg?.topic || generateTopic("cli-ping");
   } else {
     console.log("");
-    console.log(c.yellow("STEP 2: Configure Private Topic / Channel"));
+    console.log(c.yellow("STEP 3: Configure Private Topic / Channel"));
     if (serverUrl === PUBLIC_NTFY_URL) {
       console.log(
         c.dim("  Enter a short prefix; a 16-hex random secret suffix will be appended.")
@@ -253,47 +280,21 @@ async function runWizard(home, yesMode) {
 
   const endpoint = `${serverUrl}/${topic}`;
 
-  // Step 3: Auto-detect & multi-select installed AI CLIs
-  const detection = detectAdapters(home);
-  let selectedIds;
-
-  if (yesMode) {
-    selectedIds = detection.filter((d) => d.detected).map((d) => d.adapter.id);
-  } else {
-    console.log("");
-    const items = detection.map((d) => {
-      const tags = [];
-      if (d.detected) tags.push(`detected via ${d.detectedVia}`);
-      if (d.configured) tags.push("already configured");
-      return {
-        label: d.adapter.name,
-        hint: tags.length ? `(${tags.join(", ")})` : "(not detected)",
-        value: d.adapter.id,
-        selected: d.detected || d.configured,
-      };
-    });
-
-    selectedIds = await multiSelect(
-      "STEP 3: Select AI CLIs to configure",
-      items
-    );
-  }
-
   // Step 4: Minimum duration filter
-  let minDurationSec = existingCfg?.minDurationSec ?? 10;
+  let minSeconds = existingCfg?.minSeconds ?? existingCfg?.minDurationSec ?? 10;
   if (!yesMode) {
     console.log("");
     console.log(c.yellow("STEP 4: Per-Session Minimum Duration Filter"));
     console.log(
-      c.dim("  Skips noisy alerts for fast replies under N seconds. Permission/input prompts ALWAYS fire immediately.")
+      c.dim("  Skips noisy alerts for fast replies under N seconds. Input/permission prompts ALWAYS fire immediately.")
     );
     const rawSec = await promptLine(
       "Minimum task duration in seconds [0 = notify always]",
-      String(minDurationSec)
+      String(minSeconds)
     );
     const parsed = Number.parseInt(rawSec, 10);
     if (Number.isInteger(parsed) && parsed >= 0) {
-      minDurationSec = parsed;
+      minSeconds = parsed;
     }
   }
 
@@ -308,7 +309,7 @@ async function runWizard(home, yesMode) {
     serverUrl,
     topic,
     endpoint,
-    minDurationSec,
+    minSeconds,
     ...(authToken ? { authToken } : {}),
     agents: selectedIds,
     updatedAt: new Date().toISOString(),
