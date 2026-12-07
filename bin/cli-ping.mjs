@@ -17,6 +17,17 @@ import {
   normalizeServerUrl,
   sendPush,
 } from "../src/ntfy.mjs";
+import {
+  DEFAULT_NTFY_PORT,
+  getDockerInstallPlan,
+  installDocker,
+  isDockerDaemonRunning,
+  isDockerInstalled,
+  pullAndStartNtfyContainer,
+  tryStartDockerDaemon,
+  validatePort,
+  waitForNtfyHealth,
+} from "../src/docker.mjs";
 import { c, closePrompts, multiSelect, promptConfirm, promptLine } from "../src/ui.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -215,12 +226,13 @@ async function runWizard(home, yesMode) {
   // Step 2: Server Mode
   let serverUrl = PUBLIC_NTFY_URL;
   let authToken = "";
+  let localDockerPort = null;
 
   if (!yesMode) {
     console.log("");
     console.log(c.yellow("STEP 2: Choose ntfy Server"));
     console.log("  [1] Public ntfy.sh (Recommended — works anywhere over Wi-Fi & 5G/LTE)");
-    console.log("  [2] Self-hosted ntfy server (custom URL)");
+    console.log("  [2] Self-hosted / Local ntfy server");
     const defaultMode =
       existingCfg?.serverUrl && existingCfg.serverUrl !== PUBLIC_NTFY_URL ? "2" : "1";
     const mode = await promptLine("Enter choice [1 or 2]", defaultMode);
@@ -230,20 +242,127 @@ async function runWizard(home, yesMode) {
       if (detectedIp) {
         console.log(`  -> Detected local LAN IPv4: ${c.green(detectedIp)}`);
       }
-      const detectedUrl = `http://${detectedIp || "192.168.1.100"}:8085`;
-      while (true) {
-        const defaultUrl =
-          existingCfg?.serverUrl && existingCfg.serverUrl !== PUBLIC_NTFY_URL
-            ? existingCfg.serverUrl
-            : detectedUrl;
-        const rawUrl = await promptLine("Enter self-hosted ntfy base URL", defaultUrl);
-        const normalized = normalizeServerUrl(rawUrl);
-        if (normalized) {
-          serverUrl = normalized;
-          break;
+
+      console.log("");
+      console.log("  Self-hosted setup mode:");
+      console.log("    [1] Local Docker container (auto-detect/install Docker, pull binwiederhier/ntfy)");
+      console.log("    [2] Existing self-hosted ntfy URL");
+      const subChoice = await promptLine("  Enter choice [1 or 2]", "1");
+
+      const directUrl = /^https?:\/\//i.test(subChoice)
+        ? normalizeServerUrl(subChoice)
+        : null;
+
+      if (subChoice === "1") {
+        // 1. Detect / install Docker
+        if (!isDockerInstalled()) {
+          console.log(c.yellow("  [!] Docker is not installed on this machine."));
+          const plan = getDockerInstallPlan();
+          if (!plan.cmd) {
+            throw new Error(
+              `No supported package manager found to auto-install Docker. Install Docker manually from ${plan.manualUrl} and re-run.`
+            );
+          }
+          const installOk = await promptConfirm(
+            `  Install Docker automatically using '${plan.cmd}'?`,
+            true
+          );
+          if (!installOk) {
+            throw new Error(
+              `Docker is required for local container mode. Install from ${plan.manualUrl} or choose an existing ntfy URL.`
+            );
+          }
+          console.log(c.cyan("  [*] Installing Docker..."));
+          const res = installDocker();
+          if (!res.installed) {
+            throw new Error(
+              `Docker installation did not complete (exit code ${res.exitCode ?? "unknown"}). Install manually from ${res.manualUrl}.`
+            );
+          }
+          console.log(c.green("  [OK] Docker installed."));
+        } else {
+          console.log(c.green("  [OK] Docker CLI detected."));
         }
-        console.log(c.red("  Please enter a valid http:// or https:// URL."));
+
+        // 2. Ensure Docker daemon is running
+        if (!isDockerDaemonRunning()) {
+          console.log(c.yellow("  [*] Docker daemon is not running; attempting to start it..."));
+          tryStartDockerDaemon();
+          let daemonReady = false;
+          for (let i = 0; i < 15; i += 1) {
+            await new Promise((r) => setTimeout(r, 2000));
+            if (isDockerDaemonRunning()) {
+              daemonReady = true;
+              break;
+            }
+          }
+          if (!daemonReady) {
+            await promptLine(
+              "  Start Docker Desktop / daemon manually, then press Enter to continue",
+              "ready"
+            );
+            if (!isDockerDaemonRunning()) {
+              throw new Error("Docker daemon is still not reachable.");
+            }
+          }
+          console.log(c.green("  [OK] Docker daemon is running."));
+        }
+
+        // 3. Ask port (default 8085)
+        let port = DEFAULT_NTFY_PORT;
+        while (true) {
+          const rawPort = await promptLine(
+            "  Enter port for local ntfy container",
+            String(DEFAULT_NTFY_PORT)
+          );
+          const parsedPort = validatePort(rawPort);
+          if (parsedPort !== null) {
+            port = parsedPort;
+            break;
+          }
+          console.log(c.red("  Please enter a valid port number between 1 and 65535."));
+        }
+        localDockerPort = port;
+
+        // 4. Confirm LAN IP for NTFY_BASE_URL & mobile access
+        const fallbackIp = detectedIp || "192.168.1.100";
+        const lanIp = await promptLine(
+          "  Confirm LAN IPv4 address for mobile devices",
+          fallbackIp
+        );
+        serverUrl = `http://${lanIp}:${port}`;
+
+        // 5. Pull binwiederhier/ntfy and start container
+        console.log(c.cyan(`  [*] Pulling binwiederhier/ntfy and starting container on port ${port}...`));
+        const started = pullAndStartNtfyContainer({
+          port,
+          baseUrl: serverUrl,
+        });
+        console.log(
+          c.green(`  [OK] Container '${started.containerName}' running on ${serverUrl}`)
+        );
+        await waitForNtfyHealth(serverUrl);
+      } else {
+        const detectedUrl = `http://${detectedIp || "192.168.1.100"}:8085`;
+        if (directUrl) {
+          serverUrl = directUrl;
+        } else {
+          while (true) {
+            const defaultUrl =
+              existingCfg?.serverUrl && existingCfg.serverUrl !== PUBLIC_NTFY_URL
+                ? existingCfg.serverUrl
+                : detectedUrl;
+            const rawUrl = await promptLine("Enter self-hosted ntfy base URL", defaultUrl);
+            const normalized = normalizeServerUrl(rawUrl);
+            if (normalized) {
+              serverUrl = normalized;
+              break;
+            }
+            console.log(c.red("  Please enter a valid http:// or https:// URL."));
+          }
+        }
       }
+
       authToken = await promptLine(
         "Optional ntfy access token (leave blank if none)",
         ""
@@ -362,6 +481,16 @@ async function runWizard(home, yesMode) {
     console.log(`     Server URL         : ${c.yellow(serverUrl)}`);
   }
   console.log("  3. Tap Subscribe. Treat the topic string like a password.");
+
+  if (localDockerPort && process.platform === "win32") {
+    console.log("");
+    console.log(c.yellow(`  Windows Firewall note (if phone times out on port ${localDockerPort}):`));
+    console.log(
+      c.dim(
+        `    New-NetFirewallRule -DisplayName 'ntfy LAN ${localDockerPort}' -Direction Inbound -Protocol TCP -LocalPort ${localDockerPort} -Action Allow`
+      )
+    );
+  }
 
   if (configuredAdapters.length > 0) {
     console.log("");

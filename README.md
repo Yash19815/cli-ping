@@ -79,7 +79,9 @@ The wizard walks through four prompts:
    - Enter comma-separated numbers (e.g. `1,3`) to toggle, `a` for detected, `all` for all eight, `none` to clear, or press `Enter` to confirm.
 2. **Server mode:**
    - `[1]` Public `https://ntfy.sh` relay (works across Wi-Fi and cellular networks without running a server).
-   - `[2]` Custom self-hosted `ntfy` URL (LAN or Tailscale). `cli-ping` inspects `os.networkInterfaces()`, filters out loopback, link-local (`169.254.x.x`), and virtual adapters, and pre-fills `http://<detected-lan-ip>:8085`. An optional bearer access token can also be entered.
+   - `[2]` Self-hosted `ntfy`, either:
+     - **Local Docker container:** `cli-ping` detects Docker, offers to install it (winget/choco on Windows, brew on macOS, `get.docker.com` on Linux) if missing, starts the daemon, asks which port to use (default `8085`), then pulls `binwiederhier/ntfy` and runs it as the `cli-ping-ntfy` container (`--restart unless-stopped`).
+     - **Existing URL (LAN or Tailscale).** `cli-ping` inspects `os.networkInterfaces()`, filters out loopback, link-local (`169.254.x.x`), and virtual adapters, and pre-fills `http://<detected-lan-ip>:8085`. An optional bearer access token can also be entered.
 3. **Private topic:**
    - Prompts for a short prefix (default `cli-ping`), sanitizes to `[a-z0-9_-]`, and appends 8 random bytes (`16` hex chars) to create `<prefix>-<16-hex>`.
    - In self-hosted mode, prefixing the input with `=` (for example `=team-alerts`) uses an exact topic name instead.
