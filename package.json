@@ -1,0 +1,41 @@
+{
+  "name": "cli-ping",
+  "version": "1.0.0",
+  "description": "Zero-dependency CLI wizard and hook runner for zero-token mobile push notifications via ntfy across terminal AI coding agents.",
+  "type": "module",
+  "bin": {
+    "cli-ping": "./bin/cli-ping.mjs"
+  },
+  "exports": {
+    ".": "./src/adapters.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node ./bin/cli-ping.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "cli",
+    "ntfy",
+    "push-notifications",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "copilot-cli",
+    "cursor-cli",
+    "qoder",
+    "opencode",
+    "pi",
+    "ai-agents",
+    "hooks"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

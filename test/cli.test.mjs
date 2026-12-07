@@ -1,0 +1,170 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import http from "node:http";
+import { spawn, spawnSync } from "node:child_process";
+
+const CLI_BIN = path.resolve("bin/cli-ping.mjs");
+
+function runAsync(args, { input, env } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [CLI_BIN, ...args], {
+      env: { ...process.env, ...env },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+    if (input !== undefined) child.stdin.write(input);
+    child.stdin.end();
+  });
+}
+
+test("cli-ping --help and --version succeed", () => {
+  const help = spawnSync(process.execPath, [CLI_BIN, "--help"], {
+    encoding: "utf8",
+  });
+  assert.equal(help.status, 0);
+  assert.ok(help.stdout.includes("cli-ping"));
+  assert.ok(help.stdout.includes("--status"));
+  assert.ok(help.stdout.includes("--uninstall"));
+
+  const ver = spawnSync(process.execPath, [CLI_BIN, "--version"], {
+    encoding: "utf8",
+  });
+  assert.equal(ver.status, 0);
+  assert.match(ver.stdout.trim(), /^\d+\.\d+\.\d+/);
+});
+
+test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-e2e-"));
+  // Create fake config dirs so Claude Code and Gemini CLI are auto-detected
+  fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+  fs.mkdirSync(path.join(home, ".gemini"), { recursive: true });
+
+  try {
+    // Non-TTY wizard answers:
+    // 1) Server mode: 2 (custom URL so test notification hits unreachable localhost quickly without external network)
+    // 2) Custom URL: http://127.0.0.1:1
+    // 3) Auth token: (blank)
+    // 4) Prefix: dev
+    // 5) Multi-select fallback: (enter to accept detected defaults: Claude & Gemini)
+    // 6) Min duration: 15
+    const answers = ["2", "http://127.0.0.1:1", "", "dev", "", "15", ""].join("\n");
+    const setup = spawnSync(process.execPath, [CLI_BIN], {
+      input: answers,
+      env: { ...process.env, CLI_PING_HOME: home, NO_COLOR: "1" },
+      encoding: "utf8",
+    });
+
+    assert.equal(setup.status, 0, setup.stderr);
+    const cfgPath = path.join(home, ".cli-ping", "config.json");
+    const runnerPath = path.join(home, ".cli-ping", "notify.mjs");
+    assert.equal(fs.existsSync(cfgPath), true);
+    assert.equal(fs.existsSync(runnerPath), true);
+
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    assert.equal(cfg.serverUrl, "http://127.0.0.1:1");
+    assert.match(cfg.topic, /^dev-[0-9a-f]{16}$/);
+    assert.equal(cfg.minDurationSec, 15);
+    assert.ok(cfg.agents.includes("claude"));
+    assert.ok(cfg.agents.includes("gemini"));
+
+    assert.equal(
+      fs.existsSync(path.join(home, ".claude", "settings.json")),
+      true
+    );
+    assert.equal(
+      fs.existsSync(path.join(home, ".gemini", "settings.json")),
+      true
+    );
+
+    // --status
+    const status = spawnSync(process.execPath, [CLI_BIN, "--status"], {
+      env: { ...process.env, CLI_PING_HOME: home, NO_COLOR: "1" },
+      encoding: "utf8",
+    });
+    assert.equal(status.status, 0);
+    assert.ok(status.stdout.includes(cfg.topic));
+    assert.ok(status.stdout.includes("Claude Code"));
+    assert.ok(status.stdout.includes("[configured]"));
+
+    // --uninstall --yes
+    const uninstall = spawnSync(
+      process.execPath,
+      [CLI_BIN, "--uninstall", "--yes"],
+      {
+        env: { ...process.env, CLI_PING_HOME: home, NO_COLOR: "1" },
+        encoding: "utf8",
+      }
+    );
+    assert.equal(uninstall.status, 0);
+    assert.equal(fs.existsSync(path.join(home, ".cli-ping")), false);
+
+    // Verify hooks removed from settings.json
+    const claudeAfter = JSON.parse(
+      fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8")
+    );
+    assert.equal(claudeAfter.hooks, undefined);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("cli-ping dispatches live HTTP push notifications for wizard and --test", async () => {
+  const received = [];
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      received.push({
+        url: req.url,
+        method: req.method,
+        headers: req.headers,
+        body: Buffer.concat(chunks).toString("utf8"),
+      });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end('{"id":"ok"}');
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-http-"));
+
+  try {
+    const answers = [
+      "2",
+      `http://127.0.0.1:${port}`,
+      "secret-token",
+      "work",
+      "none",
+      "10",
+    ].join("\n");
+
+    const setup = await runAsync([], {
+      input: answers,
+      env: { CLI_PING_HOME: home, NO_COLOR: "1" },
+    });
+    assert.equal(setup.status, 0, setup.stderr);
+    assert.equal(received.length, 1);
+    assert.match(received[0].url, /^\/work-[0-9a-f]{16}$/);
+    assert.equal(received[0].headers.authorization, "Bearer secret-token");
+    assert.equal(received[0].headers.title, "cli-ping Setup Complete");
+
+    const testCmd = await runAsync(["--test"], {
+      env: { CLI_PING_HOME: home, NO_COLOR: "1" },
+    });
+    assert.equal(testCmd.status, 0, testCmd.stderr);
+    assert.equal(received.length, 2);
+    assert.equal(received[1].headers.title, "cli-ping Test");
+  } finally {
+    server.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

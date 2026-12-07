@@ -1,99 +1,87 @@
-# AI CLI Mobile Push Notifications (Claude Code & OpenAI Codex CLI)
+# cli-ping
 
-Get instant, zero-token mobile push notifications on **Android** and **iPhone** whenever **Claude Code** or **OpenAI Codex CLI** finishes a long task or pauses for permission/input.
+**Zero-dependency Node.js CLI (`npx cli-ping`) for instant, zero-token mobile push notifications on Android & iPhone via `ntfy` when terminal AI coding agents finish tasks or request user input.**
 
 ---
 
 ## Features
 
-* **Zero LLM Token Cost:** Runs deterministically via native CLI lifecycle hooks (`UserPromptSubmit`, `Stop`, `Notification` for Claude Code; `notify` for Codex CLI) outside the model's context window.
-* **Works Anywhere or 100% Local:** Choose between the free **ntfy.sh** cloud relay (works over Wi-Fi and 5G/LTE anywhere) or a self-hosted **Docker** server on your local LAN.
-* **Smart Duration Filter:** Skips noisy phone alerts when Claude replies quickly (under 10 seconds by default) while alerting immediately on longer tasks and all permission/input prompts.
-* **Interactive Setup:** A single PowerShell script generates a unique private channel name, writes the unified hook handler, and safely updates your CLI configuration files without overwriting existing settings.
-
----
-
-## Prerequisites
-
-* **Windows 10 / 11** with PowerShell 7+ (`pwsh`) or Windows PowerShell 5.1 (`powershell`)
-* **Claude Code** (`claude`) and/or **OpenAI Codex CLI** (`codex`) installed
-* **ntfy** mobile app installed on your phone:
-  * [ntfy for Android (Google Play)](https://play.google.com/store/apps/details?id=io.heckel.ntfy) / [F-Droid](https://f-droid.org/packages/io.heckel.ntfy/)
-  * [ntfy for iOS (Apple App Store)](https://apps.apple.com/app/ntfy/id1625396347)
-* *(Optional)* **Docker Desktop** — only required if you choose Mode 2 (Local LAN Docker Server).
+- **Zero LLM Token Cost & Zero npm Dependencies:** Built purely on Node.js (`>=18`) ESM built-ins (`node:readline/promises`, `node:fs`, `node:path`, `node:os`, `node:crypto`, and native `fetch()`).
+- **Auto-Detection & Interactive Multi-Select:** Scans installed binaries and config directories for 8 AI coding agents and non-destructively merges hooks/plugins without overwriting existing settings.
+- **Public `ntfy.sh` or Self-Hosted `ntfy`:** Generates private `<prefix>-<16-hex>` topics for `https://ntfy.sh` or connects to any custom self-hosted `ntfy` URL (with optional bearer token).
+- **Per-Session Minimum Duration Filter:** Skips noisy completion alerts for fast replies under `10s` (configurable, `0` to notify always) while **immediately** firing permission/input prompts.
+- **Built-in Lifecycle Management:** Includes live test notifications, `--status`, `--test`, and clean `--uninstall`.
 
 ---
 
 ## Quick Start
 
-### 1. Run the Interactive Setup Script on Windows
-
-Open Windows Terminal in the directory containing `setup-ai-ntfy.ps1` and run:
-
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\setup-ai-ntfy.ps1
+```bash
+npx cli-ping
 ```
 
-*(If you are using built-in Windows PowerShell 5.1 instead of PowerShell 7, run:)*
+Follow the interactive setup wizard:
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-ai-ntfy.ps1
-```
+1. **Server Mode:** Choose `https://ntfy.sh` (works anywhere over Wi-Fi & 5G/LTE) or enter a custom self-hosted `ntfy` URL.
+2. **Private Topic:** Enter a prefix (e.g., `dev`). `cli-ping` appends a 16-character random hex suffix (`<prefix>-<16-hex>`) to keep your channel private.
+3. **Select AI CLIs:** Auto-detected CLIs are pre-selected. Use `Up`/`Down`, `Space`, and `Enter` to toggle which agents to configure.
+4. **Duration Filter:** Set the minimum task duration in seconds before completion alerts fire (default: `10` seconds; input/permission prompts always alert immediately).
 
-Follow the interactive prompts:
-1. **Server Mode:** Choose **`1`** for `ntfy.sh` (works anywhere over cellular/Wi-Fi) or **`2`** for a local LAN Docker container.
-2. **Prefix Name:** Enter a short prefix (e.g., `dev` or `work`). The script automatically appends a 16-character random hex suffix (`<prefix>-<random-hex>`) to keep your channel private.
-3. **CLI Selection:** Choose **Claude Code**, **OpenAI Codex CLI**, or **Both**.
-4. **Duration Filter:** Set the minimum task duration in seconds before Claude triggers a completion alert (default: `10` seconds).
+### Commands
 
----
-
-### 2. Subscribe on Your Mobile Phone (Android & iPhone)
-
-1. Open the **ntfy** app on your phone and tap **`+`** (Subscribe to topic).
-2. Enter the exact **Topic / Channel Name** printed by the setup script (for example, `dev-a1b2c3d4e5f67890`).
-   * **If you chose Mode 1 (`ntfy.sh`):** Leave **Use another server** toggled **OFF**.
-   * **If you chose Mode 2 (Local LAN Docker):** Toggle **Use another server** **ON** and enter the `http://<your-pc-ip>:8085` URL printed by the script.
-3. Tap **Subscribe**.
-
-> **Security Tip:** Treat your generated topic name like a password—anyone who knows the exact topic string on `ntfy.sh` can publish or subscribe to it.
+| Command | Description |
+| :--- | :--- |
+| `npx cli-ping` | Run the interactive setup wizard |
+| `cli-ping --status` | Show saved configuration, runner status, and hook status for all 8 AI CLIs |
+| `cli-ping --test` | Send a live test push notification using `~/.cli-ping/config.json` |
+| `cli-ping --uninstall` | Non-destructively remove `cli-ping` hooks/plugins and delete `~/.cli-ping/` |
+| `cli-ping --yes` | Accept defaults during setup or skip confirmation during `--uninstall` |
 
 ---
 
-### 3. Reload Already-Open CLI Sessions
+## Supported AI Coding CLIs
 
-Both CLIs load their configuration files at startup. If you already had sessions running before running `setup-ai-ntfy.ps1`, reload them without losing your conversation history:
-
-* **Claude Code:** Type `/exit`, then run:
-  ```powershell
-  claude --continue
-  ```
-* **OpenAI Codex CLI:** Type `/quit`, then run:
-  ```powershell
-  codex resume --last
-  ```
+| Agent | Config / Plugin Path | Hook / Extension Events |
+| :--- | :--- | :--- |
+| **Claude Code** | `~/.claude/settings.json` | `UserPromptSubmit`, `Stop`, `Notification` |
+| **OpenAI Codex CLI** | `~/.codex/config.toml` | Top-level `notify` array |
+| **Gemini CLI** | `~/.gemini/settings.json` | `BeforeAgent`, `AfterAgent`, `Notification` (`{}` JSON stdout) |
+| **GitHub Copilot CLI** | `~/.copilot/hooks/cli-ping.json` | `userPromptSubmitted`, `sessionEnd` |
+| **Cursor CLI** | `~/.cursor/hooks.json` | `beforeSubmitPrompt`, `stop` |
+| **Qoder CLI** | `~/.qoder/settings.json` | `UserPromptSubmit`, `Stop`, `Notification` |
+| **OpenCode** | `~/.config/opencode/plugins/cli-ping.js` | `session.created`, `session.idle` / `session.execution.succeeded`, `permission.asked` |
+| **Pi Coding Agent** | `~/.pi/agent/extensions/cli-ping.js` | `agent_start`, `agent_settled` |
 
 ---
 
-## Files Created & Modified
+## Mobile App Setup (Android & iPhone)
+
+1. Install the free **ntfy** app:
+   - [ntfy for Android (Google Play)](https://play.google.com/store/apps/details?id=io.heckel.ntfy) / [F-Droid](https://f-droid.org/packages/io.heckel.ntfy/)
+   - [ntfy for iOS (Apple App Store)](https://apps.apple.com/app/ntfy/id1625396347)
+2. Tap **`+`** (Subscribe to topic) and enter the exact topic name printed by `cli-ping`.
+   - For **ntfy.sh**: leave **Use another server** toggled **OFF**.
+   - For **self-hosted ntfy**: toggle **Use another server** **ON** and enter your server URL.
+3. Tap **Subscribe**. Treat your generated topic string like a password.
+
+---
+
+## Files Created
 
 | Path | Purpose |
 | :--- | :--- |
-| `%USERPROFILE%\.ai-hooks\notify-ntfy.ps1` | Unified PowerShell hook handler that parses JSON payloads from Claude Code (`stdin`) and Codex CLI (CLI argument) and posts alerts via HTTP. |
-| `%USERPROFILE%\.ai-hooks\timers\` | Stores per-session start timestamps used to filter out quick replies under your configured threshold. |
-| `%USERPROFILE%\.claude\settings.json` | Registers `UserPromptSubmit`, `Stop`, and `Notification` command hooks for Claude Code. |
-| `%USERPROFILE%\.codex\config.toml` | Registers the top-level `notify` command array for OpenAI Codex CLI. |
+| `~/.cli-ping/config.json` | Stores `serverUrl`, `topic`, `endpoint`, `minDurationSec`, and configured agent IDs. |
+| `~/.cli-ping/notify.mjs` | Standalone zero-dependency hook runner invoked by CLI hooks and plugins. |
+| `~/.cli-ping/timers/` | Stores per-session start timestamps for minimum duration filtering. |
 
----
-
-## Troubleshooting
-
-* **Not receiving alerts from an active session:** Restart the CLI session (`claude --continue` or `codex resume --last`) so it loads the updated config file.
-* **No alerts on iPhone in Local LAN Docker mode:** Ensure both your PC and iPhone are on the same Wi-Fi subnet, Windows Firewall allows inbound TCP traffic on port `8085`, and your router does not have AP/Client isolation enabled.
-* **Re-running setup:** You can safely run `setup-ai-ntfy.ps1` again at any time to rotate your topic name, switch between `ntfy.sh` and local Docker, or adjust the duration threshold.
+> Note: A legacy Windows-only PowerShell script (`setup-ai-ntfy.ps1`) remains in the repository for reference.
 
 ---
 
 ## Credits & Acknowledgments
 
-* **ntfy:** Built and maintained by **Philipp C. Heckel** ([`binwiederhier/ntfy`](https://github.com/binwiederhier/ntfy)). Special thanks for creating a simple, open-source, HTTP-based pub-sub notification service and mobile apps that make self-hosted and zero-friction push alerts possible.
+- **ntfy:** Built and maintained by **Philipp C. Heckel** ([`binwiederhier/ntfy`](https://github.com/binwiederhier/ntfy)). Special thanks for creating a simple, open-source, HTTP-based pub-sub notification service and mobile apps that make self-hosted and zero-friction push alerts possible.
+
+## License
+
+[MIT](LICENSE)
