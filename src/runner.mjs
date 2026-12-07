@@ -260,7 +260,7 @@ async function main() {
 
 const isMain =
   process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+  import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href;
 
 if (isMain) {
   await main();

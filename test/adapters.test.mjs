@@ -196,6 +196,8 @@ test("OpenCode and Pi Coding Agent plugins install valid ESM and uninstall clean
     const opencode = CLI_ADAPTERS.find((a) => a.id === "opencode");
     const ocPath = opencode.install(home, notifyScript);
     assert.equal(opencode.isConfigured(home), true);
+    // Node 18 treats .js without a "type":"module" package.json as CJS
+    fs.writeFileSync(path.join(path.dirname(ocPath), "package.json"), '{"type":"module"}');
     const ocMod = await import(pathToFileURL(ocPath).href);
     const pluginInstance = await ocMod.default();
     assert.equal(typeof pluginInstance.event, "function");
@@ -217,6 +219,8 @@ test("OpenCode and Pi Coding Agent plugins install valid ESM and uninstall clean
     const pi = CLI_ADAPTERS.find((a) => a.id === "pi");
     const piPath = pi.install(home, notifyScript);
     assert.equal(pi.isConfigured(home), true);
+    // Node 18 treats .js without a "type":"module" package.json as CJS
+    fs.writeFileSync(path.join(path.dirname(piPath), "package.json"), '{"type":"module"}');
     const piMod = await import(pathToFileURL(piPath).href);
     const handlers = {};
     piMod.default({
