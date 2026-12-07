@@ -1,6 +1,6 @@
 {
   "name": "cli-ping",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Zero-dependency Node.js CLI for zero-token mobile push notifications via ntfy across terminal AI coding agents.",
   "type": "module",
   "bin": {
