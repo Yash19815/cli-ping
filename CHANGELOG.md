@@ -25,4 +25,4 @@ Introduced the cross-platform, zero-dependency **`cli-ping`** ESM CLI package ru
 
 ### Changed
 
-- **`README.md`**: Updated documentation for **`cli-ping`** (`npx cli-ping` and local `npx .` / `npm link` usage), all 8 supported AI CLIs, CLI commands, and `ntfy` attribution.
+- **`README.md`**: Rewrote project documentation following open-source `readme` / `documentation` standards and `/unslop` copy guidelines (table of contents, architecture diagram, environment variable table, CLI reference, testing breakdown, release guide, and troubleshooting).
