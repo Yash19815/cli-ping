@@ -2,40 +2,44 @@
 
 ## Current phase
 
-Phase 1 complete. Next: Phase 2.
+Phases 0–10 complete locally. Waiting on CI results from the draft PR, then on the maintainer's actions listed below.
 
 ## Baseline
 
 - Commit: `6b9c9733276dfa935fb756698502b8c2f115b9c4`
 - Tests: 26 pass / 0 fail
-- Coverage: 86.41 % lines, 75.22 % branches (hook runner not measurable: template string)
+- Coverage: 86.41 % lines, 75.22 % branches (the hook runner could not be measured because it was a template string)
 - Package: 22 files, 32.3 kB packed, 111.8 kB unpacked
 - Dependencies: 0 runtime, 0 dev
 
+## Final (2026-12-08, Windows 11, Node 26.2.0)
+
+- Tests: 100 (99 pass, 0 fail, 1 POSIX-only skip)
+- Coverage: 96.85 % lines, 86.30 % branches
+- Package: 25 files, 45.3 kB packed, 145.3 kB unpacked, 0 dependencies
+- Smoke: 10/10 (see `docs/FINAL_VALIDATION_REPORT.md`)
+
 ## Completed
 
-- [x] Phase 0 — audit (`docs/AUDIT.md`), plan (`docs/IMPLEMENTATION_PLAN.md`), baseline bench (`scripts/bench.mjs`)
-- [x] Phase 1 — security, privacy, config integrity
-  - Hook runtime moved to a real module (`src/notify-runtime.mjs`), copied verbatim at install
-  - Privacy modes minimal (default) / standard / detailed + best-effort redaction (F-01)
-  - Plan-based transactional writes, backups, rollback, change detection, setup lock, symlink handling (F-06, F-07, F-20)
-  - Config 0600, schema validation, v1→v2 migration, malformed files never overwritten (F-08)
-  - Docker: no curl|sh, no sudo, consent required, pinned digest, labelled containers, ownership check, explicit bind address, opt-in auth/upstream (F-02..F-05, F-11)
-  - Hashed agent-scoped session keys, claim-once timers, dedup markers, bounded state (F-12..F-15)
-  - Bounded transport: total deadline, ≤2 retries, redirect refused, auth not retried, RFC 2047 titles (F-16..F-19)
-  - Claude Notification matcher; Codex lifecycle hooks; Copilot agentStop (F-09, F-10)
-  - Legacy `setup-ai-ntfy.ps1` removed; `docs/PRIVACY.md`
-  - Tests: 61 (60 pass, 1 skipped on Windows: POSIX file mode)
+- [x] Phase 0: `docs/AUDIT.md`, `docs/IMPLEMENTATION_PLAN.md`, baseline benchmark
+- [x] Phase 1: privacy modes, transactional config, Docker safety, session isolation, bounded transport (F-01…F-20)
+- [x] Phase 2: adapters re-verified against upstream, `docs/AGENT_COMPATIBILITY.md`, generic `cli-ping notify`
+- [x] Phase 3: `--doctor`, `--dry-run`, config get/set/reset, quiet hours, priorities, export/import, history
+- [x] Phase 4: CI on 3 OS × Node 20–26, coverage gate, CodeQL, Semgrep, Trivy, Scorecard, Dependabot, package check, `docs/PERFORMANCE_REPORT.md`
+- [x] Phase 5: README redesign, SVG logo, banner and social preview, `docs/DEMO.md`; repo description and topics set
+- [x] Phase 6: CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, SUPPORT, ROADMAP, CHANGELOG (Keep a Changelog, history corrected to match the tags), issue and PR templates, `.gitattributes`. Discussions, private vulnerability reporting and labels enabled. Issues #1–#5 filed
+- [x] Phase 7: `release.yml` (OIDC trusted publishing with provenance), version 2.0.0 prepared (not tagged), `docs/RELEASE_CHECKLIST.md`, `docs/MAINTAINER_SETUP.md`
+- [x] Phase 8: `docs/LAUNCH_PLAN.md` (drafts only), `scripts/adoption-metrics.mjs`
+- [x] Phase 9: `docs/OPEN_SOURCE_IMPACT.md`. On verified numbers, no eligibility threshold is met yet
+- [x] Phase 10: fresh tests, coverage, package check and smoke run; `docs/FINAL_VALIDATION_REPORT.md`, `docs/SECURITY_REPORT.md`
 
-## Pending
+## Maintainer actions (manual)
 
-- [ ] Phase 2 — agent compatibility, generic integration
-- [ ] Phase 3 — user features
-- [ ] Phase 4 — tests, coverage, CI, security tooling, performance
-- [ ] Phases 5–6 — presentation, community
-- [ ] Phase 7 — release infrastructure
-- [ ] Phases 8–9 — launch plan, impact evidence
-- [ ] Phase 10 — acceptance
+1. Review the draft PR, then merge it when satisfied.
+2. Configure the npm trusted publisher and the `npm` environment (`docs/MAINTAINER_SETUP.md`).
+3. Live-check the agents (issue #1). Tag `v2.0.0` only after that (`docs/RELEASE_CHECKLIST.md`).
+4. Upload the social preview PNG, and optionally add a branch ruleset.
+5. Run `git remote set-url origin https://github.com/Yash19815/cli-ping.git`; the remote still uses the old repository name.
 
 ## Continuation
 

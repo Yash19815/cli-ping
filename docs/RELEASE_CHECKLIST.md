@@ -16,9 +16,9 @@ Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](M
 |---|---|
 | `package.json` version | `2.0.0` (not tagged, not published) |
 | CHANGELOG | `## [2.0.0] — Unreleased`; set the date when you tag |
-| Tests and coverage on the Windows dev machine | 100 tests (99 pass, 1 POSIX-only skip); 96.8 % lines / 86.0 % branches |
+| Tests and coverage on the Windows dev machine | 100 tests (99 pass, 1 POSIX-only skip); 96.85 % lines / 86.30 % branches |
 | CI on Linux and macOS | runs on the PR; check the results before you tag |
-| Package check | 25 files, 47.2 kB packed, 0 dependencies, installs and runs from the tarball |
+| Package check | 25 files, 45.3 kB packed (145.3 kB unpacked), 0 dependencies, installs and runs from the tarball |
 | npm trusted publisher and `npm` environment | **manual: not configured yet** |
 | Live agent checks | **none yet**; see the table below |
 | npm `latest` today | `1.0.3`; 1.1.0 was tagged but never published |

@@ -39,8 +39,8 @@ The baseline bench also used port 1 as its "closed port". Fetch blocks port 1, s
 | | Baseline | Current |
 |---|---|---|
 | Files in tarball | 22 | 25 |
-| Packed | 32.3 kB | 47.1 kB |
-| Unpacked | 111.8 kB | 152.4 kB |
+| Packed | 32.3 kB | 45.3 kB |
+| Unpacked | 111.8 kB | 145.3 kB |
 | Runtime dependencies | 0 | 0 |
 | Dev dependencies | 0 | 0 |
 
