@@ -57,6 +57,32 @@ for (const adapter of CLI_ADAPTERS) {
   });
 }
 
+test("adapters refuse unexpected shapes and unsafe runner paths instead of guessing", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-shape-"));
+  try {
+    const runner = path.join(home, ".cli-ping", "notify.mjs");
+    const cases = [
+      ["claude", "[]", /root value must be an object/],
+      ["claude", '{"hooks": []}', /"hooks" must be an object/],
+      ["cursor", '{"hooks": "x"}', /"hooks" must be an object/],
+    ];
+    for (const [id, text, re] of cases) {
+      const adapter = CLI_ADAPTERS.find((a) => a.id === id);
+      fs.mkdirSync(path.dirname(adapter.targetPath(home)), { recursive: true });
+      fs.writeFileSync(adapter.targetPath(home), text);
+      assert.throws(() => adapter.planInstall(home, runner), re, `${id}: ${text}`);
+      assert.equal(fs.readFileSync(adapter.targetPath(home), "utf8"), text);
+    }
+    const claude = CLI_ADAPTERS.find((a) => a.id === "claude");
+    fs.writeFileSync(claude.targetPath(home), "");
+    for (const bad of ['/tmp/a"b/notify.mjs', "/tmp/$HOME/notify.mjs", "/tmp/a`b/notify.mjs"]) {
+      assert.throws(() => claude.planInstall(home, bad), /Unsupported characters/);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("plugin files that cli-ping did not write are never overwritten", () => {
   for (const id of ["opencode", "pi"]) {
     const adapter = CLI_ADAPTERS.find((a) => a.id === id);

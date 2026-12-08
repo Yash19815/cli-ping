@@ -115,6 +115,38 @@ test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", a
   }
 });
 
+test("wizard: exact topic, cleared token, detailed privacy needs confirmation, re-run keeps topic", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-wiz-"));
+  const cfgPath = path.join(home, ".cli-ping", "config.json");
+  const env = { CLI_PING_HOME: home, NO_COLOR: "1", CLI_PING_TOKEN: "" };
+  try {
+    // agents: none | server: self-hosted, existing URL, token "-" | topic: =exact | min 0 | privacy 3 + yes
+    let r = await runAsync([], { input: ["none", "", "2", "2", "http://127.0.0.1:1", "-", "=my_exact-topic", "0", "3", "y"].join("\n"), env });
+    assert.equal(r.status, 0, r.stderr);
+    let cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    assert.equal(cfg.topic, "my_exact-topic");
+    assert.equal(cfg.privacy, "detailed");
+    assert.equal(cfg.minSeconds, 0);
+    assert.deepEqual(cfg.agents, []);
+    assert.equal(cfg.authToken, undefined);
+
+    // Same server, Enter keeps topic; declining the detailed warning falls back to standard.
+    r = await runAsync([], { input: ["none", "", "2", "2", "http://127.0.0.1:1", "", "", "", "3", "n"].join("\n"), env });
+    assert.equal(r.status, 0, r.stderr);
+    cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    assert.equal(cfg.topic, "my_exact-topic");
+    assert.equal(cfg.privacy, "standard");
+
+    // Invalid exact topic is rejected without touching the saved config.
+    r = await runAsync([], { input: ["none", "", "2", "2", "http://127.0.0.1:1", "", "=bad topic!", "", ""].join("\n"), env });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Invalid topic/);
+    assert.equal(JSON.parse(fs.readFileSync(cfgPath, "utf8")).privacy, "standard");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("cli-ping dispatches live HTTP push notifications for wizard (with toggle) and --test", async () => {
   const received = [];
   const server = http.createServer((req, res) => {

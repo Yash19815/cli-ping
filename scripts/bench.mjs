@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import net from "node:net";
 import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
@@ -40,7 +41,7 @@ fs.writeFileSync(runner, buildRunnerScript());
 const writeCfg = (endpoint) =>
   fs.writeFileSync(
     path.join(dir, "config.json"),
-    JSON.stringify({ version: 1, serverUrl: "http://127.0.0.1", topic: "t", endpoint, minSeconds: 0 })
+    JSON.stringify({ version: 1, serverUrl: "http://127.0.0.1", topic: "t", endpoint, minSeconds: 0, dedupSeconds: 0 })
   );
 
 // Local HTTP sink in a child process (spawnSync would block an in-process server).
@@ -63,7 +64,12 @@ try {
   result.cli_help_ms = bench([cli, "--help"], env);
   result.hook_start_ms = bench([runner, "--agent", "Bench", "--event", "Start"], env, '{"session_id":"b1"}');
   result.hook_done_local_sink_ms = bench([runner, "--agent", "Bench", "--event", "Done"], env, '{"session_id":"b2"}');
-  writeCfg("http://127.0.0.1:1/t");
+  // A port that was just closed: a real ECONNREFUSED (port 1 is on fetch's blocked list and never connects).
+  const closed = net.createServer();
+  await new Promise((r) => closed.listen(0, "127.0.0.1", r));
+  const closedPort = closed.address().port;
+  await new Promise((r) => closed.close(r));
+  writeCfg(`http://127.0.0.1:${closedPort}/t`);
   result.hook_done_conn_refused_ms = bench([runner, "--agent", "Bench", "--event", "Done"], env, "{}");
   const stateBytes = fs
     .readdirSync(dir, { recursive: true })

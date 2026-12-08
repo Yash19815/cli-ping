@@ -231,9 +231,21 @@ test("transport retries 5xx/429/network errors a bounded number of times", async
   const ok = recorder([{ status: 503 }, { status: 200 }]);
   assert.equal((await sendNtfy({ endpoint: "https://x/t", title: "t", body: "b", fetchImpl: ok.fetchImpl, sleep })).attempts, 2);
 
-  const net = recorder([new TypeError("fetch failed"), new TypeError("fetch failed"), new TypeError("fetch failed"), { status: 200 }]);
+  const reset = () => Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+  const net = recorder([reset(), reset(), reset(), { status: 200 }]);
   await assert.rejects(sendNtfy({ endpoint: "https://x/t", title: "t", body: "b", retries: 2, fetchImpl: net.fetchImpl, sleep }), (e) => e.category === "network");
   assert.equal(net.calls.length, 3, "retries=2 means at most 3 attempts");
+
+  const refused = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  const down = recorder([refused, { status: 200 }]);
+  await assert.rejects(sendNtfy({ endpoint: "https://x/t", title: "t", body: "b", retries: 2, fetchImpl: down.fetchImpl, sleep }), /ECONNREFUSED/);
+  assert.equal(down.calls.length, 1, "a refused connection is not retried");
+
+  const badPort = recorder([new TypeError("bad port"), { status: 200 }]);
+  let slept = 0;
+  await assert.rejects(sendNtfy({ endpoint: "http://x:1/t", title: "t", body: "b", fetchImpl: badPort.fetchImpl, sleep: async () => slept++ }), /bad port/);
+  assert.equal(badPort.calls.length, 1, "request errors without a socket cause are permanent");
+  assert.equal(slept, 0, "no sleep after the final attempt");
 
   const rl = recorder([{ status: 429, headers: { "retry-after": "60" } }, { status: 200 }]);
   await assert.rejects(sendNtfy({ endpoint: "https://x/t", title: "t", body: "b", fetchImpl: rl.fetchImpl, sleep }), (e) => e.category === "rate_limited");

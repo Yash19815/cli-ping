@@ -2,19 +2,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getHomeDir } from "../src/adapters/index.mjs";
-import { runSetup } from "../src/setup.mjs";
-import {
-  runConfig,
-  runDoctor,
-  runExport,
-  runHistory,
-  runImport,
-  runNotify,
-  runStatus,
-  runTest,
-  runUninstall,
-} from "../src/commands.mjs";
 import { c, closePrompts } from "../src/ui.mjs";
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -87,7 +74,6 @@ const str = (v) => (typeof v === "string" ? v : undefined);
 async function main() {
   const { flags, positionals } = parseArgs(process.argv.slice(2));
   const has = (...names) => names.some((n) => flags[n] !== undefined || positionals[0] === n.replace(/^-+/, ""));
-  const home = getHomeDir();
   const yes = Boolean(flags["--yes"] || flags["-y"]);
   const dryRun = Boolean(flags["--dry-run"]);
 
@@ -95,6 +81,14 @@ async function main() {
   if (flags["--version"] || flags["-v"]) return console.log(readPackageVersion());
 
   try {
+    // Loaded lazily so --help/--version start fast.
+    const [{ getHomeDir }, { runSetup }, cmds] = await Promise.all([
+      import("../src/adapters/index.mjs"),
+      import("../src/setup.mjs"),
+      import("../src/commands.mjs"),
+    ]);
+    const { runConfig, runDoctor, runExport, runHistory, runImport, runNotify, runStatus, runTest, runUninstall } = cmds;
+    const home = getHomeDir();
     if (positionals[0] === "notify") {
       await runNotify(home, {
         agent: str(flags["--agent"]),

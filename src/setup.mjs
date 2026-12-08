@@ -28,11 +28,13 @@ import {
   isPortFree,
   pullAndStartNtfyContainer,
   tryStartDockerDaemon,
-  validateContainerName,
   validatePort,
   waitForNtfyHealth,
 } from "./docker.mjs";
 import { c, multiSelect, promptConfirm, promptLine } from "./ui.mjs";
+
+const DOCKER = { isDockerInstalled, getDockerInstallPlan, installDocker, isDockerDaemonRunning, tryStartDockerDaemon, getDaemonStartHint, inspectContainer, isPortFree, pullAndStartNtfyContainer, waitForNtfyHealth };
+const IO = { promptLine, promptConfirm };
 
 const LINE = "======================================================================";
 
@@ -90,43 +92,43 @@ export function applySetup(home, plans) {
   }
 }
 
-async function chooseDockerServer({ detectedIp, dryRun }) {
+export async function chooseDockerServer({ detectedIp, dryRun, deps = DOCKER, io = IO, platform = process.platform, pollMs = 2000 }) {
   console.log("");
   console.log(c.bold("  Local Docker ntfy server"));
-  if (!isDockerInstalled()) {
-    const plan = getDockerInstallPlan();
+  if (!deps.isDockerInstalled()) {
+    const plan = deps.getDockerInstallPlan(platform);
     console.log(c.yellow("  [!] Docker is not installed."));
     if (!plan.cmd || dryRun) {
       throw new Error(`Install Docker from ${plan.manualUrl}, then run cli-ping again (or choose an existing ntfy URL).`);
     }
     console.log(`  cli-ping can run: ${c.cyan(`${plan.cmd} ${plan.args.join(" ")}`)}`);
     console.log(c.dim("  This installs Docker Desktop system-wide and may ask for administrator approval."));
-    const ok = await promptConfirm("  Run this installer now?", false);
+    const ok = await io.promptConfirm("  Run this installer now?", false);
     if (!ok) throw new Error(`Docker is required for this option. Install it from ${plan.manualUrl}.`);
-    const res = installDocker(process.platform, { consent: true });
+    const res = deps.installDocker(platform, { consent: true });
     if (!res.installed) throw new Error(`Docker installation did not complete (exit ${res.exitCode ?? "unknown"}). Install manually: ${res.manualUrl}`);
     console.log(c.green("  [OK] Docker installed."));
   }
 
-  if (!dryRun && !isDockerDaemonRunning()) {
+  if (!dryRun && !deps.isDockerDaemonRunning()) {
     console.log(c.yellow("  [!] The Docker engine is not running."));
-    const launch = process.platform !== "linux" && (await promptConfirm("  Launch Docker Desktop now?", true));
-    if (launch) tryStartDockerDaemon(process.platform, { consent: true });
-    else console.log(`  Start it yourself: ${c.cyan(getDaemonStartHint())}`);
+    const launch = platform !== "linux" && (await io.promptConfirm("  Launch Docker Desktop now?", true));
+    if (launch) deps.tryStartDockerDaemon(platform, { consent: true });
+    else console.log(`  Start it yourself: ${c.cyan(deps.getDaemonStartHint(platform))}`);
     let ready = false;
     for (let i = 0; i < 30 && !ready; i += 1) {
-      await new Promise((r) => setTimeout(r, 2000));
-      ready = isDockerDaemonRunning();
+      await new Promise((r) => setTimeout(r, pollMs));
+      ready = deps.isDockerDaemonRunning();
     }
     if (!ready) {
-      await promptLine("  Press Enter once Docker is running", "");
-      if (!isDockerDaemonRunning()) throw new Error(`Docker engine is still not reachable. ${getDaemonStartHint()}`);
+      await io.promptLine("  Press Enter once Docker is running", "");
+      if (!deps.isDockerDaemonRunning()) throw new Error(`Docker engine is still not reachable. ${deps.getDaemonStartHint(platform)}`);
     }
   }
 
   let port;
   while (port === undefined) {
-    const parsed = validatePort(await promptLine("  Port for the ntfy container", String(DEFAULT_NTFY_PORT)));
+    const parsed = validatePort(await io.promptLine("  Port for the ntfy container", String(DEFAULT_NTFY_PORT)));
     if (parsed === null) console.log(c.red("  Enter a port between 1 and 65535."));
     else port = parsed;
   }
@@ -135,24 +137,23 @@ async function chooseDockerServer({ detectedIp, dryRun }) {
   console.log("  Who should be able to reach this server?");
   console.log("    [1] Devices on my local network (phone on the same Wi-Fi) — binds 0.0.0.0");
   console.log("    [2] This computer only (use with your own tunnel/VPN) — binds 127.0.0.1");
-  const exposure = await promptLine("  Enter choice [1 or 2]", "1");
+  const exposure = await io.promptLine("  Enter choice [1 or 2]", "1");
   const bindAddress = exposure === "2" ? "127.0.0.1" : "0.0.0.0";
 
   let host = "127.0.0.1";
   if (bindAddress === "0.0.0.0") {
-    host = await promptLine("  LAN IPv4 address your phone will use", detectedIp || "192.168.1.100");
+    host = await io.promptLine("  LAN IPv4 address your phone will use", detectedIp || "192.168.1.100");
     console.log(c.dim("  Anyone on this network who knows the topic can read or send notifications unless you enable access control."));
   }
   const baseUrl = normalizeServerUrl(`http://${host}:${port}`);
   if (!baseUrl) throw new Error(`Invalid host: ${host}`);
 
-  const auth = await promptConfirm("  Enable ntfy access control (deny anonymous access; you create a user and token)?", false);
+  const auth = await io.promptConfirm("  Enable ntfy access control (deny anonymous access; you create a user and token)?", false);
   console.log(c.dim("  iOS: instant delivery from a self-hosted server needs poll requests relayed via ntfy.sh"));
   console.log(c.dim("  (it sends a hash of the topic URL, never the message). Android does not need it."));
-  const upstream = await promptConfirm("  Relay iOS wake-ups through ntfy.sh?", false);
+  const upstream = await io.promptConfirm("  Relay iOS wake-ups through ntfy.sh?", false);
 
   const containerName = DEFAULT_CONTAINER_NAME;
-  if (!validateContainerName(containerName)) throw new Error("invalid container name");
   const opts = { port, baseUrl, bindAddress, containerName, upstream, auth };
 
   if (dryRun) {
@@ -160,19 +161,19 @@ async function chooseDockerServer({ detectedIp, dryRun }) {
     return { serverUrl: baseUrl, docker: opts };
   }
 
-  const existing = inspectContainer(containerName);
+  const existing = deps.inspectContainer(containerName);
   if (existing.exists && !existing.managed) {
     throw new Error(`A container named '${containerName}' exists and was not created by cli-ping; it was left untouched.`);
   }
-  if (!existing.exists && !(await isPortFree(port, bindAddress))) {
+  if (!existing.exists && !(await deps.isPortFree(port, bindAddress))) {
     throw new Error(`Port ${port} is already in use on ${bindAddress}. Choose another port.`);
   }
-  if (existing.exists && !(await promptConfirm(`  Replace the existing cli-ping container '${containerName}'? (its data volume is kept)`, true))) {
+  if (existing.exists && !(await io.promptConfirm(`  Replace the existing cli-ping container '${containerName}'? (its data volume is kept)`, true))) {
     throw new Error("Cancelled: existing container kept.");
   }
   console.log(c.cyan(`  [*] Pulling the pinned ntfy image and starting '${containerName}'...`));
-  pullAndStartNtfyContainer(opts);
-  const healthy = await waitForNtfyHealth(baseUrl);
+  deps.pullAndStartNtfyContainer(opts);
+  const healthy = await deps.waitForNtfyHealth(baseUrl);
   console.log(healthy ? c.green(`  [OK] ntfy is answering on ${baseUrl}`) : c.yellow(`  [!] ntfy did not answer on ${baseUrl}/v1/health yet; check 'docker logs ${containerName}'.`));
   if (auth) {
     console.log("");

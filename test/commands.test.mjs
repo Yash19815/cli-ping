@@ -159,6 +159,73 @@ test(
   })
 );
 
+test(
+  "doctor flags plain HTTP to public hosts and hooks pointing at another runner",
+  withExitCode(async () => {
+    const h = home({ version: 2, endpoint: "http://ntfy.example.com/t" });
+    try {
+      fs.mkdirSync(path.join(h, ".claude"));
+      CLI_ADAPTERS.find((a) => a.id === "claude").install(h, path.join(os.tmpdir(), "old-home", ".cli-ping", "notify.mjs"));
+      const r = await runDoctor(h, { offline: true, print: false });
+      assert.ok(r.some((x) => x.area === "server" && x.level === "warn" && /Plain HTTP/.test(x.message)));
+      assert.ok(r.some((x) => x.area === "Claude Code" && x.level === "warn" && /different runner/.test(x.message)));
+    } finally {
+      fs.rmSync(h, { recursive: true, force: true });
+    }
+  })
+);
+
+test("uninstall leaves malformed agent files alone and reports failure", () => {
+  const h = home();
+  try {
+    const settings = path.join(h, ".claude", "settings.json");
+    fs.mkdirSync(path.dirname(settings));
+    fs.writeFileSync(settings, "{broken");
+    const gemini = CLI_ADAPTERS.find((a) => a.id === "gemini");
+    gemini.install(h, path.join(h, ".cli-ping", "notify.mjs"));
+    const r = cli(["--uninstall", "--yes"], h);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /Invalid JSON/);
+    assert.equal(fs.readFileSync(settings, "utf8"), "{broken");
+    assert.equal(gemini.isConfigured(h), false, "other agents are still cleaned up");
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test(
+  "doctor without config fails clearly; masking handles odd input",
+  withExitCode(async () => {
+    const none = home(null);
+    const bad = home("[1,");
+    try {
+      const r = await runDoctor(none, { offline: true, print: false });
+      assert.ok(r.some((x) => x.area === "config" && x.level === "fail" && /No config/.test(x.message)));
+      const r2 = await runDoctor(bad, { offline: true, print: false });
+      assert.ok(r2.some((x) => x.area === "config" && x.level === "fail" && /not valid JSON/.test(x.message)));
+      const { maskEndpoint, mask } = await import("../src/config.mjs");
+      assert.equal(maskEndpoint("not a url at all"), "not … all");
+      assert.equal(mask("not a url at all"), "not … all");
+      assert.equal(mask("short"), "*****");
+      assert.equal(mask(""), "");
+    } finally {
+      fs.rmSync(none, { recursive: true, force: true });
+      fs.rmSync(bad, { recursive: true, force: true });
+    }
+  })
+);
+
+test("--test exits 1 with a reason when the server is unreachable", () => {
+  const h = home({ version: 2, endpoint: "http://127.0.0.1:1/t" });
+  try {
+    const r = cli(["--test"], h);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Test notification failed: network error/);
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
 test("--help documents every command and --version matches package.json", () => {
   const h = home(null);
   try {

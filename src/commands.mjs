@@ -164,7 +164,7 @@ export async function runDoctor(home, { offline = false, fetchImpl = globalThis.
   const add = (level, area, message) => results.push({ level, area, message });
 
   const major = Number(process.versions.node.split(".")[0]);
-  if (major < 18) add("fail", "node", `Node.js ${process.versions.node} is below the minimum 18.`);
+  if (major < 20) add("fail", "node", `Node.js ${process.versions.node} is below the minimum 20.`);
   else if (major < 22) add("warn", "node", `Node.js ${process.versions.node} is past end-of-life upstream; Node 22 or newer is recommended.`);
   else add("ok", "node", `Node.js ${process.versions.node}`);
 

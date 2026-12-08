@@ -122,23 +122,14 @@ function stripCliPingEntries(list) {
  * Plan a non-destructive merge into Claude-style settings:
  * { hooks: { EventName: [ { matcher?, hooks: [{ type: "command", command }] } ] } }
  * `events` maps hook event -> { event, matcher?, timeout?, name? }.
- * `cleanupEvents` lists extra event names whose cli-ping entries are removed (legacy registrations).
  */
-export function planNestedSettingsHooks(filePath, events, agentName, notifyScriptPath, { jsonStdout = false, cleanupEvents = [] } = {}) {
+export function planNestedSettingsHooks(filePath, events, agentName, notifyScriptPath, { jsonStdout = false } = {}) {
   const before = readTextOrNull(filePath);
   const cfg = parseJsonObject(before, filePath);
   if (cfg.hooks !== undefined && (typeof cfg.hooks !== "object" || cfg.hooks === null || Array.isArray(cfg.hooks))) {
     throw new Error(`${filePath}: "hooks" must be an object; cli-ping will not modify it.`);
   }
   cfg.hooks = cfg.hooks || {};
-
-  for (const ev of cleanupEvents) {
-    if (!(ev in events) && Array.isArray(cfg.hooks[ev])) {
-      const { out } = stripCliPingEntries(cfg.hooks[ev]);
-      if (out.length) cfg.hooks[ev] = out;
-      else delete cfg.hooks[ev];
-    }
-  }
 
   for (const [hookEvent, spec] of Object.entries(events)) {
     const { out } = stripCliPingEntries(cfg.hooks[hookEvent]);
