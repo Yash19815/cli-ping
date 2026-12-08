@@ -241,9 +241,12 @@ test("transport retries 5xx/429/network errors a bounded number of times", async
   await assert.rejects(sendNtfy({ endpoint: "https://x/t", title: "t", body: "b", retries: 2, fetchImpl: down.fetchImpl, sleep }), /ECONNREFUSED/);
   assert.equal(down.calls.length, 1, "a refused connection is not retried");
 
-  const badPort = recorder([new TypeError("bad port"), { status: 200 }]);
+  const badPort = recorder([new TypeError(`Failed to fetch http://x:1/${TOPIC}: bad port`), { status: 200 }]);
   let slept = 0;
-  await assert.rejects(sendNtfy({ endpoint: "http://x:1/t", title: "t", body: "b", fetchImpl: badPort.fetchImpl, sleep: async () => slept++ }), /bad port/);
+  await assert.rejects(
+    sendNtfy({ endpoint: "http://x:1/t", title: "t", body: "b", fetchImpl: badPort.fetchImpl, sleep: async () => slept++ }),
+    (e) => e.message === "network error (TypeError)" && !e.message.includes(TOPIC)
+  );
   assert.equal(badPort.calls.length, 1, "request errors without a socket cause are permanent");
   assert.equal(slept, 0, "no sleep after the final attempt");
 

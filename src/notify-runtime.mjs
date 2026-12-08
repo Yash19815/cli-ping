@@ -545,7 +545,7 @@ export async function sendNtfy({
     } catch (err) {
       const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
       const code = err?.cause?.code || "";
-      lastErr = new DeliveryError(timedOut ? "timeout" : "network", timedOut ? "request timed out" : `network error (${code || err?.message || "unknown"})`);
+      lastErr = new DeliveryError(timedOut ? "timeout" : "network", timedOut ? "request timed out" : `network error (${code || err?.name || "unknown"})`); // never err.message: it can contain the URL (topic)
       // Retry only transient socket errors. No cause code means the request itself was rejected (bad port, invalid
       // URL); nothing listening or no such host will not change within the retry window either.
       if (timedOut || !code || code === "ECONNREFUSED" || code === "ENOTFOUND" || attempt === retries) break;
