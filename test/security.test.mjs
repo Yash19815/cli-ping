@@ -256,7 +256,11 @@ test("transport retries 5xx/429/network errors a bounded number of times", async
 });
 
 test("transport enforces a total time budget", async () => {
-  const hang = (url, init) => new Promise((_, rej) => init.signal.addEventListener("abort", () => rej(init.signal.reason)));
+  // A real in-flight fetch holds a ref'd socket; AbortSignal.timeout's timer is unref'd, so the fake must keep the loop alive too (Node 20/22 exit otherwise).
+  const hang = (url, init) => new Promise((_, rej) => {
+    const socket = setInterval(() => {}, 1000);
+    init.signal.addEventListener("abort", () => { clearInterval(socket); rej(init.signal.reason); });
+  });
   const t0 = Date.now();
   await assert.rejects(sendNtfy({ endpoint: "https://x/t", title: "t", body: "b", timeoutMs: 600, retries: 2, fetchImpl: hang }), (e) => e.category === "timeout");
   assert.ok(Date.now() - t0 < 2000);

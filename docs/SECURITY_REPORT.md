@@ -54,6 +54,17 @@ Automated security reviews of the commits on this branch raised four medium find
 | Trivy fs + ntfy image | `security.yml` | Same |
 | OpenSSF Scorecard | `scorecard.yml` | Publishes after the first run on `main` |
 
+**CodeQL on PR #6** raised one high alert, `js/regex/missing-regexp-anchor`. It was in a test assertion, not in shipped code, and it was fixed by matching the exact string.
+
+It also raised five medium `js/file-access-to-http` alerts, in `src/notify-runtime.mjs` (`sendNtfy`) and `src/commands.mjs` (doctor probes). These are **by design**: the ntfy endpoint and token come from the user's own `~/.cli-ping/config.json`, and sending to that endpoint is the product's purpose. Mitigations:
+
+- the endpoint URL is validated (http or https only; no credentials, query string or fragment)
+- the token is sent only to the configured origin
+- redirects are refused
+- message text is governed by the privacy mode
+
+They are left open for the maintainer to triage, and are not dismissed automatically.
+
 **Not run locally.** The Semgrep and Trivy MCP servers failed to connect in this session. Running their containers locally was deliberately skipped, because the brief forbids starting containers to execute tests. The scanners therefore run only in CI, and their results are recorded only once CI completes.
 
 ## Residual risks (accepted, documented)

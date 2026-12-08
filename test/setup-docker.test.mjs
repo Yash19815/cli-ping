@@ -36,7 +36,7 @@ function fakes({ installed = true, plan = { cmd: "winget", args: ["install"], ma
 const run = (f, extra = {}) => chooseDockerServer({ detectedIp: "192.168.1.9", dryRun: false, deps: f.deps, io: f.io, platform: "win32", pollMs: 1, ...extra });
 
 test("missing Docker: manual URL when no package manager, or in dry-run", async () => {
-  await assert.rejects(run(fakes({ installed: false, plan: { cmd: null, manualUrl: "https://docs.docker.com/m" } })), /docs\.docker\.com\/m/);
+  await assert.rejects(run(fakes({ installed: false, plan: { cmd: null, manualUrl: "https://docs.docker.com/m" } })), (e) => e.message.includes("https://docs.docker.com/m"));
   await assert.rejects(run(fakes({ installed: false }), { dryRun: true }), /Install Docker/);
 });
 
