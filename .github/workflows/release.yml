@@ -1,0 +1,84 @@
+name: Release
+
+# Publishes to npm with trusted publishing (OIDC, no stored token) and
+# automatic provenance, then creates the GitHub release.
+# Trigger: push a tag vX.Y.Z that matches package.json. The publish job runs
+# in the "npm" environment; configure required reviewers there so a human
+# approves every publish (docs/MAINTAINER_SETUP.md).
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Tag matches package.json version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node -e 'const v=require("./package.json").version; if (process.env.TAG !== "v"+v) { console.error(`tag ${process.env.TAG} != v${v}`); process.exit(1) }'
+      - name: Changelog has an entry for this version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: grep -q "^## \[${TAG#v}\]" CHANGELOG.md
+      - run: npm test
+      - run: npm run coverage
+      - run: npm run check:package
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/cli-ping
+    permissions:
+      contents: read
+      id-token: write # OIDC for npm trusted publishing + provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: npm supports trusted publishing (>= 11.5.1)
+        run: node -e 'const [a,b,c]=require("child_process").execSync("npm --version").toString().trim().split(".").map(Number); if (a<11||(a===11&&(b<5||(b===5&&c<1)))) { console.error("npm too old for trusted publishing"); process.exit(1) }'
+      - run: npm publish --access public
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node -e 'const v=process.env.TAG.slice(1); const t=require("fs").readFileSync("CHANGELOG.md","utf8"); const m=t.split(/^## /m).find(s=>s.startsWith("["+v+"]")); require("fs").writeFileSync("notes.md", m ? m.split("\n").slice(1).join("\n").trim()+"\n" : "See CHANGELOG.md\n")'
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag

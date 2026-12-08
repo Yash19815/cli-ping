@@ -2,7 +2,7 @@
 
 All notable changes to cli-ping are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — planned as 2.0.0
+## [2.0.0] — Unreleased (release date set when tagged)
 
 ### ⚠ Breaking
 
@@ -97,7 +97,7 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 > **Correction (2026-12-08):** an earlier version of this file listed the adapter refactor under 1.0.2 and omitted 1.0.1 and 1.0.3. The entries above follow the git tags.
 
-[Unreleased]: https://github.com/Yash19815/cli-ping/compare/v1.1.0...HEAD
+[2.0.0]: https://github.com/Yash19815/cli-ping/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/Yash19815/cli-ping/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/Yash19815/cli-ping/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Yash19815/cli-ping/compare/v1.0.1...v1.0.2

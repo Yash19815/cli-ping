@@ -45,6 +45,6 @@ CLI_PING_HOME=$(mktemp -d) node bin/cli-ping.mjs --dry-run
 
 ## Releasing (maintainers)
 
-Releases are published from GitHub Actions with npm trusted publishing and provenance. See [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md). Nobody publishes from a laptop.
+Releases are published from GitHub Actions with npm trusted publishing and provenance. See [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md). Once trusted publishing is configured, do not publish from a local machine.
 
 By contributing, you agree that your contribution is licensed under the [MIT License](LICENSE).
