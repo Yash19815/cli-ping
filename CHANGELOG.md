@@ -1,52 +1,104 @@
 # Changelog
 
-All notable changes to `cli-ping` are documented in this file.
+All notable changes to cli-ping are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-| Version | Date | Type | Summary |
-| :--- | :--- | :--- | :--- |
-| `v1.1.0` | 2026-12-07 | ✨ Feature | Self-hosted setup can detect/install Docker, start the daemon, and run a local `binwiederhier/ntfy` container on a chosen port (default `8085`). |
-| `v1.0.2` | 2026-12-07 | 🚀 Update | Modularize CLI adapters under `src/adapters/`, export runner template via `src/runner.mjs`, add GitHub Actions CI matrix, and align CLI/docs for `Yash19815/cli-ping`. |
-| `v1.0.0` | 2026-12-07 | ✨ Feature | Build zero-dependency Node.js (`>=18`) ESM `cli-ping` package supporting 8 AI CLIs, `ntfy.sh` & self-hosted servers, duration filtering, `--status`, `--test`, and `--uninstall`. |
+## [Unreleased] — planned as 2.0.0
 
----
+### ⚠ Breaking
 
-## [v1.1.0] — 2026-12-07
-
-### Added
-
-- **`src/docker.mjs`**: Docker detection, OS-specific auto-install (winget/choco, brew, `get.docker.com`), daemon start, port validation, and `pullAndStartNtfyContainer()`.
-- **`bin/cli-ping.mjs`**: Self-hosted option `[1] Local Docker container` asks for a port (default `8085`) and starts the `cli-ping-ntfy` container.
-- **`test/docker.test.mjs`**: Unit tests for the Docker helpers.
-
----
-
-## [v1.0.2] — 2026-12-07
-
-### Summary
-
-Refactored the internal module structure into per-CLI adapter modules and a string-exported runner template, added multi-OS/multi-Node CI, and updated repository metadata and documentation.
+- **Privacy default.** Notifications contain only the agent name and the event, such as *Task finished*. In 1.x they included up to 240 characters of the agent's last message. Existing configs are migrated to `privacy: "minimal"`. To get excerpts back, run `cli-ping config set privacy detailed`; excerpts are now redacted on a best-effort basis.
+- **Node.js 20 or newer** is required. Node 18 is end-of-life.
+- **Codex CLI** now uses lifecycle hooks in `~/.codex/hooks.json` (`UserPromptSubmit`, `Stop`, `PermissionRequest`) instead of the `notify` program in `config.toml`. Setup removes the 1.x `notify` line and restores the `notify` value you had before, if there was one.
+- **GitHub Copilot CLI** sends *Done* on `agentStop`, once per turn. In 1.x it used `sessionEnd`, which fired only when the CLI exited.
+- **Claude Code** `Notification` hooks now use a matcher, so only permission prompts and questions alert. In 1.x every notification type triggered an alert, including the idle reminder that fires about 60 s after each finished turn.
+- `cli-ping --status` masks the topic and the token.
+- The legacy `setup-ai-ntfy.ps1` script was removed.
 
 ### Added
 
-- **`src/adapters/*.mjs`**: Dedicated adapter modules (`claude.mjs`, `codex.mjs`, `gemini.mjs`, `copilot.mjs`, `cursor.mjs`, `qoder.mjs`, `opencode.mjs`, `pi.mjs`, `shared.mjs`, `index.mjs`), with `--json-stdout` support on Gemini, Copilot, and Cursor hooks.
-- **`src/runner.mjs`**: Exports `RUNNER_TEMPLATE` and `buildRunnerScript()` written to `~/.cli-ping/notify.mjs`, supporting `minSeconds`, `prompt_response` payload extraction, and `<sanitized-session-id>.txt` timers.
-- **`.github/workflows/ci.yml`**: Runs `npm test` across `ubuntu-latest`, `windows-latest`, and `macos-latest` on Node.js `18`, `20`, and `22`.
+- `--dry-run` (setup and uninstall), `--doctor`, `config get|set|unset|reset`, `--export`/`--import`, `--history`, and `cli-ping notify` for any CLI ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
+- Preferences, all documented in [docs/CONFIGURATION.md](docs/CONFIGURATION.md):
+  - privacy modes
+  - per-agent and per-event switches
+  - priorities
+  - quiet hours, which may cross midnight, with urgent input alerts allowed through
+  - project label and title template
+  - dedup window, timeout and retries
+  - optional local history, bounded and without message text
+- *Error* alerts for Claude Code (`StopFailure`), Copilot (`errorOccurred`), Cursor (`stop` with `status: error`) and OpenCode (`session.error`).
+- Docker setup:
+  - explicit consent before installing or starting anything
+  - a version- and digest-pinned ntfy image
+  - labelled containers, and a refusal to touch containers that cli-ping did not create
+  - a choice between LAN and localhost binding
+  - optional access control and iOS upstream relay, both off by default
+- [docs/PRIVACY.md](docs/PRIVACY.md), [docs/AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md), [docs/PERFORMANCE_REPORT.md](docs/PERFORMANCE_REPORT.md), and community files.
+- CI on Windows, macOS and Linux with Node 20, 22, 24 and 26, plus a coverage gate, CodeQL, Scorecard, Semgrep, Trivy, a package check, and a release workflow with npm provenance.
 
 ### Changed
 
-- **`bin/cli-ping.mjs`, `src/ui.mjs`**: Updated wizard flow to numbered toggle multi-select (`a`, `all`, `none`, comma-separated indices) followed by server mode, topic prefix, and `minSeconds` duration filter.
-- **`package.json`, `LICENSE`, `README.md`**: Updated repository URL to `https://github.com/Yash19815/cli-ping`, set `npm test` to `node --test`, updated MIT copyright to `Yash Gedia`, and refreshed documentation.
+- The hook runtime is a real module (`src/notify-runtime.mjs`) that is copied verbatim to `~/.cli-ping/notify.mjs`.
+- Agent config changes are planned first and then applied as one transaction. Each change is preceded by a `.cli-ping.bak` backup and checked for concurrent edits, everything is rolled back on failure, and the setup lock prevents two runs at once. Malformed files are never overwritten.
+- `config.json` is written with owner-only permissions (POSIX) and is validated against schema v2.
+- Session state uses hashed, agent-scoped keys; each timer is claimed only once, and duplicate events are suppressed.
+- Transport:
+  - the total time budget is 5 s by default (15 s at most)
+  - at most 2 retries, and only for transient errors
+  - redirects are refused, and authentication failures are not retried
+  - UTF-8 titles are encoded per RFC 2047
+- `--yes` keeps the existing server, topic and token. In 1.x it switched back to public ntfy.sh.
+- `--version` and `--help` start about 25 % faster because command modules are loaded only when needed.
 
----
+### Security
 
-## [v1.0.0] — 2026-12-07
+- Docker is never installed with `curl | sh` or `sudo`, and containers that cli-ping did not create are never removed.
+- A stored access token is never sent to a different server, whether the change comes from setup, import or doctor.
+- Diagnostics (`status.json`, `--doctor`, `--status`) never contain the topic, the token or message text.
 
-### Summary
-
-Introduced the cross-platform, zero-dependency **`cli-ping`** ESM CLI package runnable via `npx cli-ping` for zero-token mobile push notifications via `ntfy`.
+## [1.1.0] — 2026-12-07
 
 ### Added
 
-- **`bin/cli-ping.mjs`**: Interactive setup wizard using `node:readline/promises`, `node:fs`, `node:path`, `node:os`, `node:crypto`, and native `fetch()`, plus `--status`, `--test`, `--uninstall`, `--yes`, `--help`, and `--version`.
-- **`src/toml.mjs`, `src/ntfy.mjs`, `src/ui.mjs`**: Surgical top-level TOML merging with user `notify` backup/restore, `<prefix>-<16-hex>` topic generation, automatic local LAN IPv4 detection (`detectLocalLanIpv4`) for self-hosted `ntfy` mode, and interactive prompts.
-- **`package.json`, `LICENSE`, `test/*.test.mjs`, `update-package.ps1`**: Zero-dependency ESM package manifest, MIT license, `node:test` test suite, and PowerShell release helper.
+- `src/docker.mjs`: Docker detection, installation (winget/choco, brew, `get.docker.com`), daemon start, port validation, and the `cli-ping-ntfy` container on a chosen port (default `8085`).
+- Self-hosted wizard option *Local Docker container*.
+- `test/docker.test.mjs`.
+
+## [1.0.3] — 2026-12-07
+
+### Changed
+
+- Split the CLI into per-agent adapter modules (`src/adapters/*.mjs`) and a runner template (`src/runner.mjs`), with `--json-stdout` for Gemini, Copilot and Cursor hooks.
+- Wizard: numbered multi-select toggle list (`a`, `all`, `none`, comma-separated indices).
+- Added a GitHub Actions CI matrix (Ubuntu, Windows, macOS × Node 18, 20, 22).
+
+## [1.0.2] — 2026-12-07
+
+### Changed
+
+- Documentation and LICENSE updates (MIT copyright: Yash Gedia), and the repository URL `https://github.com/Yash19815/cli-ping`.
+
+## [1.0.1] — 2026-12-07
+
+### Changed
+
+- Version bump only.
+
+## 1.0.0 — 2026-12-07 (untagged)
+
+### Added
+
+- First release: a zero-dependency ESM CLI (`npx cli-ping`) with the following:
+  - a setup wizard
+  - support for 8 agents
+  - public and self-hosted ntfy
+  - a duration filter
+  - `--status`, `--test`, `--uninstall`, `--yes`, `--help` and `--version`
+  - TOML merging for Codex `notify`, with backup and restore of the user's own value
+
+> **Correction (2026-12-08):** an earlier version of this file listed the adapter refactor under 1.0.2 and omitted 1.0.1 and 1.0.3. The entries above follow the git tags.
+
+[Unreleased]: https://github.com/Yash19815/cli-ping/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Yash19815/cli-ping/compare/v1.0.3...v1.1.0
+[1.0.3]: https://github.com/Yash19815/cli-ping/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/Yash19815/cli-ping/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/Yash19815/cli-ping/tree/v1.0.1

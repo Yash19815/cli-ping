@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest an improvement or a new agent integration
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        cli-ping stays small on purpose: zero dependencies, no background service, no telemetry, nothing sent beyond what the user chose.
+        Please check the [roadmap](https://github.com/Yash19815/cli-ping/blob/main/ROADMAP.md) first, including "Not planned".
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+  - type: textarea
+    id: docs
+    attributes:
+      label: Upstream documentation (for new agents or events)
+      description: Link the agent's official hook/plugin docs. Integrations are only added when they can be traced to documentation or source.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to open a pull request for this

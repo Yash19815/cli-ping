@@ -1,0 +1,52 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Remove your ntfy topic and access token** from anything you paste.
+        Security issues: please use [private reporting](https://github.com/Yash19815/cli-ping/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. npx cli-ping --yes --agents claude
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      multiple: true
+      options: [Claude Code, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI, Cursor CLI, Qoder CLI, OpenCode, Pi Coding Agent, cli-ping notify (custom), Not agent-specific]
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent version
+      placeholder: e.g. claude --version
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `cli-ping --doctor`
+      description: Secrets are masked by doctor. Double-check before posting.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: cli-ping version, OS and Node.js version
+      placeholder: cli-ping 2.0.0, Windows 11, Node 24.1.0
+    validations:
+      required: true
