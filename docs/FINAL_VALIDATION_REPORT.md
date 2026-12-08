@@ -55,7 +55,23 @@ The full method is in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md).
 
 ## CI on the pushed branch
 
-A plain branch push triggers no workflow; all of them are limited to `main`, PRs, schedules or tags. CI (the 3-OS × 4-Node matrix, coverage, package check), CodeQL and Semgrep/Trivy therefore run on the draft PR from this branch to `main`. Scorecard publishes only after a merge to `main`. Results are recorded in progress.md once they arrive.
+A plain branch push triggers no workflow; all of them are limited to `main`, PRs, schedules or tags. CI (the 3-OS × 4-Node matrix, coverage, package check), CodeQL and Semgrep/Trivy therefore run on the draft PR from this branch to `main`. Scorecard publishes only after a merge to `main`.
+
+**Result on PR #6 (commit `78e070e`): all 22 checks pass.** They cover:
+
+- Node 20, 22, 24 and 26 on Ubuntu, Windows and macOS
+- coverage
+- the tarball check on Ubuntu and Windows
+- CodeQL
+- Semgrep (×2)
+- Trivy (×3)
+
+The first run failed in two places, and both were fixed:
+
+- **Node 20/22.** A test fake let the event loop drain; details in commit `fcdb4c1`.
+- **CodeQL.** One high alert in a test assertion.
+
+Five medium CodeQL `js/file-access-to-http` alerts remain open by design; see [SECURITY_REPORT.md](SECURITY_REPORT.md#static-analysis-and-supply-chain).
 
 ## Not verified
 

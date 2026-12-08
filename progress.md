@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phases 0–10 complete locally. Waiting on CI results from the draft PR, then on the maintainer's actions listed below.
+Phases 0–10 complete. Draft PR #6: all 22 CI checks pass (3 OS × Node 20–26, coverage, package, CodeQL, Semgrep, Trivy). Waiting on the maintainer's actions listed below.
 
 ## Baseline
 
