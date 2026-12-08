@@ -54,7 +54,7 @@ Automated security reviews of the commits on this branch raised four medium find
 | Trivy fs + ntfy image | `security.yml` | Same |
 | OpenSSF Scorecard | `scorecard.yml` | Publishes after the first run on `main` |
 
-**CodeQL on PR #6** raised one high alert, `js/regex/missing-regexp-anchor`. It was in a test assertion, not in shipped code, and it was fixed by matching the exact string.
+**CodeQL on PR #6** raised one high alert in a test assertion, not in shipped code. The alert was `js/regex/missing-regexp-anchor`, and after a first fix it became `js/incomplete-url-substring-sanitization`. The assertion now compares against the exact error message.
 
 It also raised five medium `js/file-access-to-http` alerts, in `src/notify-runtime.mjs` (`sendNtfy`) and `src/commands.mjs` (doctor probes). These are **by design**: the ntfy endpoint and token come from the user's own `~/.cli-ping/config.json`, and sending to that endpoint is the product's purpose. Mitigations:
 
