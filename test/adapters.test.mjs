@@ -6,6 +6,7 @@ import os from "node:os";
 import { pathToFileURL } from "node:url";
 import { CLI_ADAPTERS, findBinaryOnPath } from "../src/adapters/index.mjs";
 import { buildRunnerScript } from "../src/runner.mjs";
+import { mergeCodexToml } from "../src/toml.mjs";
 
 function makeTempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-adapters-"));
@@ -109,33 +110,55 @@ test("Claude, Gemini, and Qoder adapters merge non-destructively and uninstall c
   }
 });
 
-test("Codex adapter merges top-level notify without disturbing TOML sections", () => {
+test("Codex adapter installs lifecycle hooks and leaves the user's own notify and TOML untouched", () => {
   const home = makeTempHome();
   const notifyScript = path.join(home, ".cli-ping", "notify.mjs");
 
   try {
     const codex = CLI_ADAPTERS.find((a) => a.id === "codex");
-    const codexPath = codex.targetPath(home);
-    fs.mkdirSync(path.dirname(codexPath), { recursive: true });
-    fs.writeFileSync(
-      codexPath,
-      'notify = ["echo", "old"]\n\n[mcp_servers.docs]\ncommand = "npx"\n',
-      "utf8"
-    );
+    const tomlPath = path.join(home, ".codex", "config.toml");
+    fs.mkdirSync(path.dirname(tomlPath), { recursive: true });
+    const userToml = 'notify = ["echo", "old"]\n\n[mcp_servers.docs]\ncommand = "npx"\n';
+    fs.writeFileSync(tomlPath, userToml, "utf8");
 
     codex.install(home, notifyScript);
     codex.install(home, notifyScript);
     assert.equal(codex.isConfigured(home), true);
+    assert.equal(fs.readFileSync(tomlPath, "utf8"), userToml);
 
-    const installed = fs.readFileSync(codexPath, "utf8");
-    assert.ok(installed.indexOf("notify = [") < installed.indexOf("[mcp_servers.docs]"));
-    assert.equal((installed.match(/^notify\s*=/gm) || []).length, 1);
+    const hooks = JSON.parse(fs.readFileSync(codex.targetPath(home), "utf8")).hooks;
+    assert.deepEqual(Object.keys(hooks).sort(), ["PermissionRequest", "Stop", "UserPromptSubmit"]);
+    for (const ev of Object.keys(hooks)) {
+      assert.equal(hooks[ev].length, 1, `${ev} must not duplicate on reinstall`);
+      assert.ok(hooks[ev][0].hooks[0].command.includes("--json-stdout"));
+    }
 
     assert.equal(codex.uninstall(home), true);
     assert.equal(codex.isConfigured(home), false);
-    const restored = fs.readFileSync(codexPath, "utf8");
-    assert.ok(restored.includes('notify = ["echo", "old"]'));
-    assert.ok(restored.includes("[mcp_servers.docs]"));
+    assert.equal(fs.existsSync(codex.targetPath(home)), false, "hooks.json that only held cli-ping hooks is removed");
+    assert.equal(fs.readFileSync(tomlPath, "utf8"), userToml);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Codex adapter migrates a v1 notify line away and restores the user's backed-up notify", () => {
+  const home = makeTempHome();
+  const notifyScript = path.join(home, ".cli-ping", "notify.mjs");
+  try {
+    const codex = CLI_ADAPTERS.find((a) => a.id === "codex");
+    const tomlPath = path.join(home, ".codex", "config.toml");
+    fs.mkdirSync(path.dirname(tomlPath), { recursive: true });
+    const legacy = mergeCodexToml('notify = ["echo", "mine"]\nmodel = "o3"\n', notifyScript);
+    fs.writeFileSync(tomlPath, legacy, "utf8");
+    assert.equal(codex.isConfigured(home), true, "legacy notify counts as configured");
+
+    codex.install(home, notifyScript);
+    const toml = fs.readFileSync(tomlPath, "utf8");
+    assert.ok(!toml.includes("notify.mjs"));
+    assert.ok(toml.includes('notify = ["echo", "mine"]'));
+    assert.ok(toml.includes('model = "o3"'));
+    assert.ok(fs.existsSync(`${tomlPath}.cli-ping.bak`), "pre-change backup is written");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -153,9 +176,13 @@ test("Copilot and Cursor adapters merge with --json-stdout and uninstall cleanly
     const copilotCfg = JSON.parse(fs.readFileSync(copilot.targetPath(home), "utf8"));
     assert.equal(copilotCfg.version, 1);
     assert.equal(copilotCfg.hooks.userPromptSubmitted.length, 1);
-    assert.equal(copilotCfg.hooks.sessionEnd.length, 1);
-    assert.ok(copilotCfg.hooks.sessionEnd[0].bash.includes("--json-stdout"));
-    assert.ok(copilotCfg.hooks.sessionEnd[0].powershell.includes("--json-stdout"));
+    // agentStop fires per turn; sessionEnd (v1) only fired when the session exited.
+    assert.equal(copilotCfg.hooks.sessionEnd, undefined);
+    assert.equal(copilotCfg.hooks.agentStop.length, 1);
+    assert.ok(copilotCfg.hooks.agentStop[0].bash.includes("--json-stdout"));
+    assert.ok(copilotCfg.hooks.agentStop[0].powershell.includes("--json-stdout"));
+    assert.equal(copilotCfg.hooks.notification.length, 1);
+    assert.equal(copilotCfg.hooks.errorOccurred.length, 1);
     assert.equal(copilot.uninstall(home), true);
     assert.equal(fs.existsSync(copilot.targetPath(home)), false);
 

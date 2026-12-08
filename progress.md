@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 0 complete. Next: Phase 1.
+Phase 1 complete. Next: Phase 2.
 
 ## Baseline
 
@@ -15,10 +15,20 @@ Phase 0 complete. Next: Phase 1.
 ## Completed
 
 - [x] Phase 0 — audit (`docs/AUDIT.md`), plan (`docs/IMPLEMENTATION_PLAN.md`), baseline bench (`scripts/bench.mjs`)
+- [x] Phase 1 — security, privacy, config integrity
+  - Hook runtime moved to a real module (`src/notify-runtime.mjs`), copied verbatim at install
+  - Privacy modes minimal (default) / standard / detailed + best-effort redaction (F-01)
+  - Plan-based transactional writes, backups, rollback, change detection, setup lock, symlink handling (F-06, F-07, F-20)
+  - Config 0600, schema validation, v1→v2 migration, malformed files never overwritten (F-08)
+  - Docker: no curl|sh, no sudo, consent required, pinned digest, labelled containers, ownership check, explicit bind address, opt-in auth/upstream (F-02..F-05, F-11)
+  - Hashed agent-scoped session keys, claim-once timers, dedup markers, bounded state (F-12..F-15)
+  - Bounded transport: total deadline, ≤2 retries, redirect refused, auth not retried, RFC 2047 titles (F-16..F-19)
+  - Claude Notification matcher; Codex lifecycle hooks; Copilot agentStop (F-09, F-10)
+  - Legacy `setup-ai-ntfy.ps1` removed; `docs/PRIVACY.md`
+  - Tests: 61 (60 pass, 1 skipped on Windows: POSIX file mode)
 
 ## Pending
 
-- [ ] Phase 1 — security, privacy, config integrity
 - [ ] Phase 2 — agent compatibility, generic integration
 - [ ] Phase 3 — user features
 - [ ] Phase 4 — tests, coverage, CI, security tooling, performance

@@ -170,7 +170,6 @@ cli-ping/
 ├── LICENSE
 ├── package.json
 ├── README.md
-├── setup-ai-ntfy.ps1        # Legacy Windows-only PowerShell setup script
 └── update-package.ps1       # Release helper for testing, bumping SemVer, publishing, and tagging
 ```
 

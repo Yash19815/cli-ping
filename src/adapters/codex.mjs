@@ -1,64 +1,50 @@
-import fs from "node:fs";
 import path from "node:path";
+import { readTextOrNull } from "../fsutil.mjs";
+import { hasCodexCliPingNotify, unmergeCodexToml } from "../toml.mjs";
 import {
-  hasCodexCliPingNotify,
-  mergeCodexToml,
-  unmergeCodexToml,
-} from "../toml.mjs";
-import { detectByBinaryOrDir, getHomeDir } from "./shared.mjs";
+  defineAdapter,
+  hasNestedSettingsHooks,
+  planNestedSettingsHooks,
+  planUnmergeNestedSettingsHooks,
+} from "./shared.mjs";
 
-function getTargetPath(homeDir) {
-  return path.join(getHomeDir(homeDir), ".codex", "config.toml");
+// Codex lifecycle hooks (https://learn.chatgpt.com/docs/hooks), enabled by
+// default. `Stop` requires JSON on stdout, so every command uses --json-stdout
+// (UserPromptSubmit and PermissionRequest accept `{}` as "no decision").
+// cli-ping <= 1.x used the top-level `notify` key instead; install migrates it away.
+export const EVENTS = {
+  UserPromptSubmit: { event: "Start", timeout: 20 },
+  Stop: { event: "Done", timeout: 20 },
+  PermissionRequest: { event: "Input", timeout: 20 },
+};
+
+const hooksPath = (home) => path.join(home, ".codex", "hooks.json");
+const tomlPath = (home) => path.join(home, ".codex", "config.toml");
+
+function planRemoveLegacyNotify(home) {
+  const filePath = tomlPath(home);
+  const before = readTextOrNull(filePath);
+  if (before === null) return { filePath, before, content: undefined };
+  const { changed, content } = unmergeCodexToml(before);
+  return { filePath, before, content: changed ? content : undefined };
 }
 
-function isConfigured(homeDir) {
-  const filePath = getTargetPath(homeDir);
-  if (!fs.existsSync(filePath)) return false;
-  return hasCodexCliPingNotify(fs.readFileSync(filePath, "utf8"));
-}
-
-export default {
+export default defineAdapter({
   id: "codex",
   name: "OpenAI Codex CLI",
-  configDisplay: "~/.codex/config.toml",
+  configDisplay: "~/.codex/hooks.json",
   reloadHint: "Run `/quit`, then `codex resume --last`",
-  targetPath: getTargetPath,
-  isConfigured,
-  detect(homeDir, envPath) {
-    const home = getHomeDir(homeDir);
-    return detectByBinaryOrDir(
-      ["codex"],
-      path.join(home, ".codex"),
-      () => isConfigured(home),
-      envPath
-    ).detected;
-  },
-  detectDetail(homeDir, envPath) {
-    const home = getHomeDir(homeDir);
-    return detectByBinaryOrDir(
-      ["codex"],
-      path.join(home, ".codex"),
-      () => isConfigured(home),
-      envPath
-    );
-  },
-  install(homeDir, notifyScriptPath) {
-    const filePath = getTargetPath(homeDir);
-    const existing = fs.existsSync(filePath)
-      ? fs.readFileSync(filePath, "utf8")
-      : "";
-    const next = mergeCodexToml(existing, notifyScriptPath);
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, next, "utf8");
-    return filePath;
-  },
-  uninstall(homeDir) {
-    const filePath = getTargetPath(homeDir);
-    if (!fs.existsSync(filePath)) return false;
-    const existing = fs.readFileSync(filePath, "utf8");
-    const { changed, content } = unmergeCodexToml(existing);
-    if (!changed) return false;
-    fs.writeFileSync(filePath, content, "utf8");
-    return true;
-  },
-};
+  binaries: ["codex"],
+  configDir: [".codex"],
+  targetPath: hooksPath,
+  isConfigured: (home) =>
+    hasNestedSettingsHooks(hooksPath(home), Object.keys(EVENTS)) || hasCodexCliPingNotify(readTextOrNull(tomlPath(home)) || ""),
+  planInstall: (home, runner) => [
+    planNestedSettingsHooks(hooksPath(home), EVENTS, "OpenAI Codex CLI", runner, { jsonStdout: true }),
+    planRemoveLegacyNotify(home),
+  ],
+  planUninstall: (home) => [
+    planUnmergeNestedSettingsHooks(hooksPath(home), Object.keys(EVENTS), { deleteIfEmpty: true }),
+    planRemoveLegacyNotify(home),
+  ],
+});

@@ -87,7 +87,9 @@ test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", a
       encoding: "utf8",
     });
     assert.equal(status.status, 0);
-    assert.ok(status.stdout.includes(cfg.topic));
+    // The topic is a secret on public ntfy: status shows only a masked form.
+    assert.ok(!status.stdout.includes(cfg.topic));
+    assert.ok(status.stdout.includes(`${cfg.topic.slice(0, 4)}…${cfg.topic.slice(-4)}`));
     assert.ok(status.stdout.includes("Claude Code"));
     assert.ok(status.stdout.includes("[configured]"));
 
@@ -159,7 +161,8 @@ test("cli-ping dispatches live HTTP push notifications for wizard (with toggle) 
     assert.match(received[0].url, /^\/work-[0-9a-f]{16}$/);
     assert.equal(received[0].headers.authorization, "Bearer secret-token");
     assert.equal(received[0].headers.title, "cli-ping Setup Complete");
-    assert.equal(fs.existsSync(path.join(home, ".codex", "config.toml")), true);
+    // Codex is configured through native lifecycle hooks since v2.
+    assert.equal(fs.existsSync(path.join(home, ".codex", "hooks.json")), true);
 
     const testCmd = await runAsync(["--test"], {
       env: { CLI_PING_HOME: home, NO_COLOR: "1" },
