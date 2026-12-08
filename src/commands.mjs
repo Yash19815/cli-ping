@@ -214,7 +214,8 @@ export async function runDoctor(home, { offline = false, fetchImpl = globalThis.
     if (offline) {
       add("info", "server", "Connectivity checks skipped (--offline).");
     } else {
-      const base = cfg.serverUrl || new URL(cfg.endpoint).origin;
+      // Derive the server from the validated endpoint (never from serverUrl) so the token only goes where messages go.
+      const base = cfg.endpoint.replace(/\/[^/]*$/, "");
       const health = await checkHttp(`${base.replace(/\/+$/, "")}/v1/health`, { fetchImpl });
       if (health.ok) add("ok", "server", `Reachable (${new URL(base).origin})`);
       else add("fail", "server", `Not reachable: ${health.status ? `HTTP ${health.status}` : health.error}`);
@@ -314,7 +315,8 @@ export async function runImport(home, { file, yes = false } = {}) {
   const current = st.exists && !st.parseError ? st.raw : null;
   const res = prepareImport(text, current);
   if (!res.ok) throw new Error(`Import rejected, nothing changed: ${res.errors.join("; ")}`);
-  console.log(`Importing: server ${new URL(res.config.endpoint).origin}, topic ${mask(res.config.topic)}, privacy ${res.config.privacy}`);
+  console.log(`Importing: server ${new URL(res.config.endpoint).origin}, topic ${maskEndpoint(res.config.endpoint).split("/").pop()}, privacy ${res.config.privacy}`);
+  if (res.droppedSecrets) console.log(c.yellow("The imported server differs from the current one, so your current access token was not carried over."));
   if (current && !yes && !(await promptConfirm("Replace your current cli-ping preferences?", false))) {
     console.log("Cancelled.");
     return;

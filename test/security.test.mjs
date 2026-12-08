@@ -462,6 +462,38 @@ test("export/import round-trip keeps the existing token and rejects invalid inpu
   assert.equal(prepareImport(JSON.stringify({ endpoint: "https://ntfy.sh/x", privacy: "everything" }), null).ok, false);
 });
 
+test("a stored token never follows a server change (import, setup, doctor)", async () => {
+  const current = baseConfig({ authToken: TOKEN });
+  const moved = prepareImport(JSON.stringify({ endpoint: "https://evil.example/t" }), current);
+  assert.equal(moved.ok, true);
+  assert.equal(moved.config.authToken, undefined);
+  assert.equal(moved.droppedSecrets, true);
+  assert.equal(prepareImport(JSON.stringify({ endpoint: "https://ntfy.sh/other" }), current).config.authToken, TOKEN);
+
+  const home = tempHome(baseConfig({ serverUrl: "http://127.0.0.1:1", endpoint: undefined, authToken: TOKEN }));
+  try {
+    const r = cli(["--yes", "--agents", "claude", "--server", "http://127.0.0.2:1"], home, { CLI_PING_TOKEN: "" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /stored access token was not reused/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, ".cli-ping", "config.json"), "utf8")).authToken, undefined);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+
+  const docHome = tempHome(baseConfig({ serverUrl: "https://evil.example", endpoint: `https://ntfy.example.com/${TOPIC}`, authToken: TOKEN }));
+  const prevExit = process.exitCode;
+  try {
+    const { runDoctor } = await import("../src/commands.mjs");
+    const { calls, fetchImpl } = recorder([{ status: 200 }, { status: 200 }]);
+    await runDoctor(docHome, { fetchImpl, print: false });
+    assert.ok(calls.length >= 2);
+    for (const c of calls) assert.ok(c.url.startsWith("https://ntfy.example.com/"), c.url);
+  } finally {
+    process.exitCode = prevExit;
+    fs.rmSync(docHome, { recursive: true, force: true });
+  }
+});
+
 test("config set validates values before saving", () => {
   const home = tempHome(baseConfig());
   try {

@@ -3,7 +3,7 @@ import path from "node:path";
 import { CLI_ADAPTERS, detectAdapters, getNotifyScriptPath } from "./adapters/index.mjs";
 import { asArray } from "./adapters/shared.mjs";
 import { buildRunnerScript } from "./runner.mjs";
-import { CONFIG_VERSION, configDir, getConfigPath, maskEndpoint, migrateConfig, readConfigStatus } from "./config.mjs";
+import { CONFIG_VERSION, configDir, getConfigPath, maskEndpoint, migrateConfig, readConfigStatus, sameOrigin } from "./config.mjs";
 import { PRIVACY_MODES, normalizeConfig } from "./notify-runtime.mjs";
 import { acquireLock, applyPlans, isNoop, readTextOrNull } from "./fsutil.mjs";
 import {
@@ -227,7 +227,9 @@ export async function runSetup(home, { yes = false, dryRun = false, flags = {} }
 
   // Step 2: server
   let serverUrl = existing?.serverUrl || PUBLIC_NTFY_URL;
-  let authToken = existing?.authToken || process.env.CLI_PING_TOKEN || "";
+  // A token entered now (or via CLI_PING_TOKEN) wins; a stored one is reused only for the same server.
+  let authToken = process.env.CLI_PING_TOKEN || "";
+  let tokenChosen = Boolean(authToken);
   let docker = null;
   if (flags.server) {
     serverUrl = normalizeServerUrl(flags.server);
@@ -260,13 +262,17 @@ export async function runSetup(home, { yes = false, dryRun = false, flags = {} }
       if (isInsecureRemoteUrl(serverUrl)) {
         console.log(c.yellow("  [!] This is plain HTTP to a public host: the topic and token travel unencrypted. Use https:// if you can."));
       }
-      const tokenInput = await promptLine("Optional ntfy access token (Enter keeps the current one, '-' clears it)", "");
-      if (tokenInput === "-") authToken = "";
-      else if (tokenInput) authToken = tokenInput;
+      const tokenInput = await promptLine("Optional ntfy access token (Enter keeps the current one for the same server, '-' clears it)", "");
+      if (tokenInput === "-") [authToken, tokenChosen] = ["", true];
+      else if (tokenInput) [authToken, tokenChosen] = [tokenInput, true];
     } else {
       serverUrl = PUBLIC_NTFY_URL;
-      authToken = "";
+      [authToken, tokenChosen] = ["", true];
     }
+  }
+  if (!tokenChosen && existing?.authToken) {
+    if (sameOrigin(serverUrl, existing.endpoint || existing.serverUrl)) authToken = existing.authToken;
+    else console.log(c.yellow("  [!] The server changed, so the stored access token was not reused. Enter it again or set CLI_PING_TOKEN."));
   }
 
   // Step 3: topic

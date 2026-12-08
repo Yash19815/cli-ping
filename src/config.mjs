@@ -1,5 +1,5 @@
 import path from "node:path";
-import { CONFIG_VERSION, DEFAULTS, getConfigPath, loadConfig, normalizeConfig } from "./notify-runtime.mjs";
+import { CONFIG_VERSION, DEFAULTS, getConfigPath, loadConfig, normalizeConfig, resolveEndpoint } from "./notify-runtime.mjs";
 import { readTextOrNull, writeFileAtomic } from "./fsutil.mjs";
 
 export { CONFIG_VERSION, DEFAULTS, getConfigPath, loadConfig, normalizeConfig };
@@ -57,9 +57,18 @@ export function exportConfig(config, { includeSecrets = false } = {}) {
   return out;
 }
 
+export function sameOrigin(a, b) {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Validate an imported config before applying. Secrets absent from the import
- * are kept from the current config, so a secret-free export round-trips.
+ * are kept from the current config only when the server origin is unchanged,
+ * so a secret-free export round-trips but a token never follows a new server.
  */
 export function prepareImport(text, current) {
   let parsed;
@@ -68,14 +77,18 @@ export function prepareImport(text, current) {
   } catch (err) {
     return { ok: false, errors: [`not valid JSON: ${err.message}`] };
   }
-  const migrated = migrateConfig(parsed);
-  const merged = { ...migrated };
+  const merged = { ...migrateConfig(parsed) };
+  const newEndpoint = normalizeConfig(merged).config?.endpoint;
+  const keep = current && sameOrigin(newEndpoint, resolveEndpoint(current));
+  let droppedSecrets = false;
   for (const k of SECRET_KEYS) {
-    if (merged[k] === undefined && current?.[k] !== undefined) merged[k] = current[k];
+    if (merged[k] !== undefined || current?.[k] === undefined) continue;
+    if (keep) merged[k] = current[k];
+    else droppedSecrets = true;
   }
   const { config, errors, fatal } = normalizeConfig(merged);
   if (fatal || errors.length) return { ok: false, errors };
-  return { ok: true, config: { ...config, version: CONFIG_VERSION } };
+  return { ok: true, config: { ...config, version: CONFIG_VERSION }, droppedSecrets };
 }
 
 /** Read and parse config.json without throwing; reports why it is unusable. */
