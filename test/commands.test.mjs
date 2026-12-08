@@ -1,0 +1,174 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { spawnSync } from "node:child_process";
+import { runDoctor, planUninstall } from "../src/commands.mjs";
+import { buildRunnerScript } from "../src/runner.mjs";
+import { CLI_ADAPTERS } from "../src/adapters/index.mjs";
+
+const CLI_BIN = path.resolve("bin/cli-ping.mjs");
+const TOPIC = "cmd-test-0123456789abcdef";
+
+function home(config = { version: 2, serverUrl: "https://ntfy.example.com", topic: TOPIC, endpoint: `https://ntfy.example.com/${TOPIC}` }) {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-cmd-"));
+  fs.mkdirSync(path.join(h, ".cli-ping"));
+  if (config) fs.writeFileSync(path.join(h, ".cli-ping", "config.json"), typeof config === "string" ? config : JSON.stringify(config));
+  return h;
+}
+const cfgOf = (h) => JSON.parse(fs.readFileSync(path.join(h, ".cli-ping", "config.json"), "utf8"));
+const cli = (args, h, input = "") =>
+  spawnSync(process.execPath, [CLI_BIN, ...args], { env: { ...process.env, CLI_PING_HOME: h, NO_COLOR: "1" }, encoding: "utf8", input });
+
+function withExitCode(fn) {
+  return async (...a) => {
+    const prev = process.exitCode;
+    try {
+      return await fn(...a);
+    } finally {
+      process.exitCode = prev;
+    }
+  };
+}
+
+test("config get / set / unset / reset", () => {
+  const h = home();
+  try {
+    assert.equal(cli(["config", "set", "quietHours.enabled", "true"], h).status, 0);
+    assert.equal(cli(["config", "set", "titleTemplate", "{agent}", "·", "{project}"], h).status, 0);
+    assert.equal(cfgOf(h).titleTemplate, "{agent} · {project}");
+    assert.equal(cli(["config", "get", "quietHours.enabled"], h).stdout.trim(), "true");
+    assert.equal(cli(["config", "unset", "quietHours"], h).status, 1, "only leaf keys are settable");
+    assert.equal(cli(["config", "unset", "quietHours.enabled"], h).status, 0);
+    assert.equal(cfgOf(h).quietHours.enabled, undefined);
+    cli(["config", "set", "privacy", "detailed"], h);
+    assert.equal(cli(["config", "reset"], h).status, 0);
+    const after = cfgOf(h);
+    assert.equal(after.privacy, "minimal");
+    assert.equal(after.topic, TOPIC, "reset keeps the server and topic");
+    assert.equal(cli(["config", "frobnicate"], h).status, 1);
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("commands fail clearly when not configured or config is not JSON", () => {
+  const none = home(null);
+  const bad = home("{nope");
+  try {
+    assert.match(cli(["--test"], none).stderr, /not configured/);
+    assert.match(cli(["config"], bad).stderr, /not valid JSON/);
+    assert.match(cli(["--status"], bad).stdout, /not valid JSON/);
+    const setup = cli(["--yes"], bad);
+    assert.equal(setup.status, 1);
+    assert.match(setup.stderr, /was not overwritten/);
+    assert.equal(fs.readFileSync(path.join(bad, ".cli-ping", "config.json"), "utf8"), "{nope");
+    assert.equal(cli(["bogus"], none).status, 1);
+  } finally {
+    fs.rmSync(none, { recursive: true, force: true });
+    fs.rmSync(bad, { recursive: true, force: true });
+  }
+});
+
+test("--history shows and clears entries; tolerates corrupted lines", () => {
+  const h = home({ version: 2, endpoint: "https://ntfy.example.com/t", history: { enabled: true } });
+  try {
+    const state = path.join(h, ".cli-ping", "state");
+    fs.mkdirSync(state);
+    fs.writeFileSync(path.join(state, "history.jsonl"), '{"ts":"2026-01-01T00:00:00.000Z","agent":"claude","event":"done","sent":true}\n{broken\n');
+    const shown = cli(["--history"], h);
+    assert.match(shown.stdout, /claude\s+done\s+sent/);
+    assert.equal(cli(["--history", "--clear"], h).status, 0);
+    assert.match(cli(["--history"], h).stdout, /No history entries/);
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("--import validates, confirms and keeps hooks untouched", () => {
+  const h = home();
+  const file = path.join(h, "in.json");
+  try {
+    fs.writeFileSync(file, JSON.stringify({ endpoint: "https://ntfy.example.com/new-topic", privacy: "standard" }));
+    assert.match(cli(["--import", file], h, "n\n").stdout, /Cancelled/);
+    assert.equal(cfgOf(h).topic, TOPIC);
+    assert.equal(cli(["--import", file, "--yes"], h).status, 0);
+    assert.equal(cfgOf(h).privacy, "standard");
+    fs.writeFileSync(file, JSON.stringify({ endpoint: "https://ntfy.example.com/x", retries: 99 }));
+    const rej = cli(["--import", file, "--yes"], h);
+    assert.equal(rej.status, 1);
+    assert.match(rej.stderr, /retries/);
+    const out = path.join(h, "out.json");
+    assert.equal(cli(["--export", out], h).status, 0);
+    assert.equal(JSON.parse(fs.readFileSync(out, "utf8")).privacy, "standard");
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("--uninstall --dry-run changes nothing; --keep-config keeps ~/.cli-ping", () => {
+  const h = home();
+  try {
+    const claude = CLI_ADAPTERS.find((a) => a.id === "claude");
+    claude.install(h, path.join(h, ".cli-ping", "notify.mjs"));
+    const before = fs.readFileSync(claude.targetPath(h), "utf8");
+    assert.equal(planUninstall(h).plans.filter((p) => p.content !== undefined && p.content !== p.before).length, 1);
+    const dry = cli(["--uninstall", "--dry-run"], h);
+    assert.match(dry.stdout, /Dry run complete/);
+    assert.equal(fs.readFileSync(claude.targetPath(h), "utf8"), before);
+    assert.match(cli(["--uninstall"], h, "n\n").stdout, /Cancelled/);
+    assert.equal(cli(["--uninstall", "--yes", "--keep-config"], h).status, 0);
+    assert.equal(claude.isConfigured(h), false);
+    assert.equal(fs.existsSync(path.join(h, ".cli-ping", "config.json")), true);
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test(
+  "doctor reports runner, config, server, token and delivery state",
+  withExitCode(async () => {
+    const h = home({ version: 1, endpoint: `https://ntfy.example.com/${TOPIC}`, authToken: "tk_x", retries: 9 });
+    try {
+      const ok = async (url) => ({ ok: !url.endsWith("/v1/account"), status: url.endsWith("/v1/account") ? 401 : 200 });
+      let r = await runDoctor(h, { fetchImpl: ok, print: false });
+      const by = (area) => r.filter((x) => x.area === area).map((x) => x.level);
+      assert.deepEqual(by("runner"), ["fail"]);
+      assert.ok(by("config").includes("warn"), "invalid value and outdated schema are warnings");
+      assert.deepEqual(by("server"), ["ok"]);
+      assert.deepEqual(by("auth"), ["fail"]);
+      assert.deepEqual(by("delivery"), ["info"]);
+
+      fs.writeFileSync(path.join(h, ".cli-ping", "notify.mjs"), buildRunnerScript());
+      fs.mkdirSync(path.join(h, ".cli-ping", "state"));
+      fs.writeFileSync(path.join(h, ".cli-ping", "state", "status.json"), JSON.stringify({ lastError: { at: "2026-01-02", agent: "claude", category: "timeout" } }));
+      r = await runDoctor(h, { offline: true, print: true });
+      assert.deepEqual(r.filter((x) => x.area === "runner").map((x) => x.level), ["ok"]);
+      assert.ok(r.some((x) => x.area === "delivery" && x.level === "warn" && /timeout/.test(x.message)));
+      assert.ok(r.some((x) => x.area === "server" && x.level === "info"));
+
+      const down = async () => {
+        throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+      };
+      r = await runDoctor(h, { fetchImpl: down, print: false });
+      assert.ok(r.some((x) => x.area === "server" && x.level === "fail" && /ECONNREFUSED/.test(x.message)));
+    } finally {
+      fs.rmSync(h, { recursive: true, force: true });
+    }
+  })
+);
+
+test("--help documents every command and --version matches package.json", () => {
+  const h = home(null);
+  try {
+    const help = cli(["--help"], h).stdout;
+    for (const s of ["--doctor", "--dry-run", "--status", "--test", "--uninstall", "--export", "--import", "--history", "config set", "notify"]) {
+      assert.ok(help.includes(s), s);
+    }
+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+    assert.equal(cli(["--version"], h).stdout.trim(), pkg.version);
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
