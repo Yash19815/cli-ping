@@ -1,5 +1,27 @@
 # Final validation report
 
+## Remediation candidate (2026-12-09)
+
+These checks were run after the independent-audit remediation, at code commit `cdd0422` on `feat/production-readiness`, on Windows 11 Pro with Node v26.2.0 and npm 12.2.1. Linux and macOS are covered only by CI on PR #6. These are the implementer's results, **not independent acceptance**. Requalification is pending ([REQUALIFICATION_HANDOFF.md](REQUALIFICATION_HANDOFF.md)).
+
+| Check | Command | Result |
+|---|---|---|
+| Unit and integration tests | `npm test` | **166 tests: 164 pass, 0 fail, 2 skipped** (POSIX-only file-mode tests) |
+| Coverage gate (≥ 90 % lines, ≥ 85 % branches) | `npm run coverage` | **97.29 % lines, 87.93 % branches, 98.43 % functions**: pass (no coverage exclusions changed) |
+| Package | `npm run check:package` | 26 files, 55,817 B packed, 177,290 B unpacked, **0 runtime and 0 dev dependencies**, installs and runs from the tarball |
+| Workflow syntax | PyYAML `safe_load` on all 6 workflows | all parse (the `9b03d8f` `release.yml` failed at line 79, column 265) |
+| actionlint | CI job `workflows` (v1.7.12, sha256-pinned) | **not run locally**; result comes from CI |
+| Static analysis | Semgrep, Trivy, CodeQL | **not run locally** (CLIs not installed, MCP servers unavailable); CI `security.yml`/`codeql.yml` |
+| Tarball smoke (DEMO commands) | `npm pack` → install into a temp prefix → throwaway `HOME`/`USERPROFILE`/`CLI_PING_HOME`, agent variables cleared, server `127.0.0.1:9` | `--version` 2.0.0, `--dry-run`, setup, `--status`, `notify` start/done (`below_min_duration`), `--export` (no topic/endpoint/token), `--uninstall --yes` (Claude hooks removed): all exit 0 |
+| Performance | `node scripts/bench.mjs . 20` × 2 | see [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md); within noise of the previous candidate |
+| Real-profile guard | hash snapshot of the developer's agent configs before/after every run | unchanged |
+
+Not verified: live agents, physical phone delivery, a real Docker engine, npm trusted publishing (not configured; nothing was published).
+
+---
+
+## Previous candidate `9b03d8f` (superseded)
+
 The branch is `feat/production-readiness`, and the baseline is `6b9c973` (1.1.0 source). The checks below were run on 2026-12-08 on Windows 11 with Node v26.2.0 and npm 12.2.1. Linux and macOS are covered only by CI.
 
 ## Local results (fresh run)

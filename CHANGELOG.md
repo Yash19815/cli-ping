@@ -49,6 +49,18 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 - `--yes` keeps the existing server, topic and token. In 1.x it switched back to public ntfy.sh.
 - `--version` and `--help` start about 25 % faster because command modules are loaded only when needed.
 
+### Fixed (independent review of the 2.0.0 candidate)
+
+- Windows: config, backups and replacements get a private DACL (user, SYSTEM, Administrators); a token is never stored if protection fails.
+- Rollback no longer overwrites changes made by someone else during setup; Codex `notify` backups never replace a newer value; uninstall keeps the runtime while any hook remains.
+- OpenCode: one plugin file works with V2 and with V1 1.18.29 or newer.
+- Agent config-dir variables are honoured (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME`, `PI_CODING_AGENT_DIR`); setup tells Codex users to trust the hooks in `/hooks`.
+- Distinct approvals in one turn are no longer deduplicated away; a repeated short completion stays filtered; state is pruned on every event; HTTP-date `Retry-After` is honoured; no sleep after the final failed attempt.
+- Docker: replacement is staged and restored on failure; remote Docker contexts are refused.
+- `--export` leaves out the topic and endpoint unless `--include-secrets`.
+- Endpoints with a query string or fragment are rejected.
+- Release workflow: valid YAML, actionlint in CI, publishes one verified tarball with re-runnable gates.
+
 ### Security
 
 - Docker is never installed with `curl | sh` or `sudo`, and containers that cli-ping did not create are never removed.

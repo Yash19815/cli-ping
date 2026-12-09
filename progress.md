@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phases 0–10 complete. Draft PR #6: all 22 CI checks pass (3 OS × Node 20–26, coverage, package, CodeQL, Semgrep, Trivy). Waiting on the maintainer's actions listed below.
+Independent audit of `9b03d8f`: **NOT READY** (20 findings, 12 blockers). Remediation implemented on this branch (`9b03d8f..cdd0422` plus docs). Implementation-side results are in `docs/AUDIT_REMEDIATION.md`, and **independent requalification is pending** (`docs/REQUALIFICATION_HANDOFF.md`). At `9b03d8f`, 22 check runs were green, but the release workflow did not parse; check every workflow, not only the PR checks.
 
 ## Baseline
 
@@ -18,6 +18,14 @@ Phases 0–10 complete. Draft PR #6: all 22 CI checks pass (3 OS × Node 20–26
 - Coverage: 96.85 % lines, 86.30 % branches
 - Package: 25 files, 45.3 kB packed, 145.3 kB unpacked, 0 dependencies
 - Smoke: 10/10 (see `docs/FINAL_VALIDATION_REPORT.md`)
+
+## Remediation (2026-12-09, Windows 11, Node 26.2.0)
+
+- Tests: 166 (164 pass, 0 fail, 2 POSIX-only skips)
+- Coverage: 97.29 % lines, 87.93 % branches, 98.43 % functions
+- Package: 26 files, 55,817 B packed, 177,290 B unpacked, 0 dependencies
+- Tarball smoke of the DEMO commands: pass; release workflow parses (PyYAML)
+- [x] IR-01…IR-20 implemented (14 fixed and locally verified, 5 with an external verification step, IR-20 partial)
 
 ## Completed
 
@@ -37,9 +45,11 @@ Phases 0–10 complete. Draft PR #6: all 22 CI checks pass (3 OS × Node 20–26
 
 1. Review the draft PR, then merge it when satisfied.
 2. Configure the npm trusted publisher and the `npm` environment (`docs/MAINTAINER_SETUP.md`).
-3. Live-check the agents (issue #1). Tag `v2.0.0` only after that (`docs/RELEASE_CHECKLIST.md`).
-4. Upload the social preview PNG, and optionally add a branch ruleset.
+3. Live-check the agents (issue #1), including the Codex `/hooks` trust step and OpenCode V2.
+4. Have the corrected candidate independently requalified. Tag `v2.0.0` only after that (`docs/RELEASE_CHECKLIST.md`).
+5. Triage the Trivy HIGH findings in the pinned ntfy image.
+6. Upload the social preview PNG, and optionally add a branch ruleset.
 
 ## Continuation
 
-Work in the `feat/production-readiness` worktree. Run `npm test` before each commit.
+Work directly in the repository on `feat/production-readiness` (no extra worktrees or branches). Run `npm test` before each commit; it preloads `scripts/test-env.mjs` so tests never touch the real profile. Issue #4 (COPILOT_HOME/CODEX_HOME) is left to an external contributor; see the overlap note in `docs/AUDIT_REMEDIATION.md`.

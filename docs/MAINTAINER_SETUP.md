@@ -21,6 +21,11 @@ These settings need the repository owner's account. They are recommendations: no
    - Under *Deployment branches and tags*, select *Selected branches and tags* and add the tag rule `v*.*.*`.
 3. Once a trusted-publishing release has succeeded, set *Publishing access* in the npm package settings to **Require two-factor authentication and disallow tokens**, and revoke any old automation tokens. After that, `update-package.ps1`, which publishes from a local machine with your npm login, no longer works. Delete it at that point; the release workflow replaces it.
 
+4. Before tagging, verify the setup without publishing anything:
+   - `gh api repos/Yash19815/cli-ping/environments/npm --jq '.protection_rules[].type'` lists `required_reviewers` and `branch_policy`.
+   - The npm trusted-publisher entry names exactly `release.yml` and environment `npm`.
+   - npm's documented requirements (checked 2026-12-09 at <https://docs.npmjs.com/trusted-publishers/>): npm CLI ≥ 11.5.1 and Node ≥ 22.14.0 (the workflow uses Node 24 and checks the npm version), `id-token: write`, a GitHub-hosted runner, and `repository.url` in `package.json` matching this repository. Provenance is generated automatically.
+
 No npm token is stored in GitHub, and none should be.
 
 ## Branch protection for `main` (recommended)

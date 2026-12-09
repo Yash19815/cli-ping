@@ -1,0 +1,64 @@
+# Requalification handoff
+
+This hands the corrected 2.0.0 candidate to an independent reviewer. It is the implementer's account only; please verify it against the code rather than relying on it.
+
+| | |
+|---|---|
+| Original candidate | `9b03d8fe25b6f3c89ff644ad619a25ec6be8d3fc` |
+| Corrected candidate | the head of `feat/production-readiness` on PR #6 (`git rev-parse origin/feat/production-readiness`). The last code-changing commit is `cdd0422`; later commits touch only `docs/`, `progress.md` and `test/README.md` |
+| Remediation map | [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md): root cause, fix, files, tests, commit and status per finding |
+| Local results | [FINAL_VALIDATION_REPORT.md](FINAL_VALIDATION_REPORT.md) |
+| Unchanged | the reviewer's `independent-review/` folder (local, untracked, holdouts unopened) |
+
+## Findings summary
+
+20 findings (P1 × 7, P2 × 11, P3 × 2), all with an implementation and regression tests. Implementation-side: 14 are fixed and locally verified. IR-04, IR-09, IR-10, IR-17 and IR-19 are fixed, but their last verification step is external. IR-20 is partially resolved (Trivy image triage and a candidate Scorecard result are open). The release blockers IR-01, 02, 03, 04, 05, 07, 08, 09, 10, 15, 17 and 19 are all implemented.
+
+## Tests added (new files and named tests)
+
+- `test/integrity.test.mjs`: IR-02, IR-03, IR-16, IR-18 (Windows DACL, conditional rollback, temp cleanup, hook-shape refusal)
+- `test/delivery.test.mjs`: IR-05, IR-06, IR-12, IR-13, IR-14 (local HTTP sink, isolated state)
+- `test/opencode.test.mjs`: IR-04 (ports of the V1 1.18.29 loader detection and the V2 2.4.5 subscribe contract)
+- `test/agent-dirs.test.mjs`: IR-07 (every adapter at its relocated folder; CLI status/uninstall with overrides)
+- `test/release.test.mjs`: IR-01, IR-17
+- additions in `docker.test.mjs` (stateful engine simulator) and `setup-docker.test.mjs` for IR-09/10; `toml.test.mjs` for IR-08; `commands.test.mjs` for IR-15; `security.test.mjs` for IR-11, IR-20; `cli.test.mjs` for IR-19
+- `scripts/test-env.mjs`: a preload that isolates every test from the real profile
+
+## Known limitations and remaining external verification
+
+- No coding agent was run live. OpenCode is source- and mock-verified only, Cursor's start event is unverified for the CLI, and the Codex `/hooks` trust step is untested live.
+- Docker: only a simulated engine. No real container was pulled, started, replaced or restored.
+- Release: the workflow parses and its gates are unit-tested, but the publish path has never run. The npm trusted publisher and the `npm` environment are not configured. actionlint runs in CI; it was not run locally.
+- No real phone delivery was checked.
+- Semgrep and Trivy were not run locally (CI only). The seven HIGH findings in the pinned ntfy image are not re-triaged.
+- Durability covers caught errors, not power loss.
+- Some tests were not run against `9b03d8f` to show them failing first (see AUDIT_REMEDIATION.md).
+
+## Commands
+
+```sh
+git fetch origin feat/production-readiness
+git checkout --detach origin/feat/production-readiness && git rev-parse HEAD
+
+npm test                       # preloads scripts/test-env.mjs; never touches the real profile
+npm run coverage               # gate: >= 90 % lines, >= 85 % branches
+npm run check:package          # 0 deps, size budget, installs from the tarball
+
+# workflow syntax
+python -I -c "import sys,yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" .github/workflows/*.yml
+actionlint                     # v1.7.12, as pinned in ci.yml
+
+# candidate from its tarball (never npx before publication), with a throwaway home
+npm pack --pack-destination "$TMP"
+npm install --prefix "$TMP/prefix" "$TMP"/cli-ping-2.0.0.tgz
+export HOME="$TMP/home" USERPROFILE="$TMP/home" CLI_PING_HOME="$TMP/home"
+unset CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_CLI_HOME COPILOT_HOME XDG_CONFIG_HOME PI_CODING_AGENT_DIR
+mkdir -p "$HOME/.claude"
+node "$TMP/prefix/node_modules/cli-ping/bin/cli-ping.mjs" --yes --agents claude --server http://127.0.0.1:9
+node "$TMP/prefix/node_modules/cli-ping/bin/cli-ping.mjs" --status
+node "$TMP/prefix/node_modules/cli-ping/bin/cli-ping.mjs" --uninstall --yes
+
+node scripts/bench.mjs . 20    # performance
+```
+
+The release verdict belongs to the independent reviewer. Do not publish, tag or merge on the basis of this document.

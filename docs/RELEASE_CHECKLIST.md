@@ -1,12 +1,14 @@
 # Release checklist
 
-Releases are cut by pushing a `vX.Y.Z` tag. `.github/workflows/release.yml` then runs these steps:
+Releases are cut by pushing a `vX.Y.Z` (or `vX.Y.Z-pre.N`) tag on a commit that is already on `main`. `.github/workflows/release.yml` then runs these jobs:
 
-1. Verifies that the tag matches `package.json` and that `CHANGELOG.md` has a `## [X.Y.Z]` section.
-2. Runs the tests, the coverage gate and the package check.
-3. Waits for approval in the `npm` environment.
-4. Runs `npm publish` through trusted publishing (OIDC, no token), with automatic provenance.
-5. Creates the GitHub release with the changelog section as its notes.
+1. **verify**: `scripts/release-check.mjs verify` requires a strict SemVer tag equal to `package.json` and a *dated* `## [X.Y.Z]` section in `CHANGELOG.md` (an "Unreleased" heading fails). The tagged commit must be an ancestor of `origin/main`. Then tests, coverage gate and package check run, and the tarball is packed **once** and uploaded as an artifact with its sha256 and npm integrity.
+2. **publish** (environment `npm`, waits for approval): re-checks that the tag still points at the verified commit, downloads the artifact, verifies its sha256, and publishes **that file** through trusted publishing (OIDC, no token, automatic provenance). Pre-releases go to the `next` dist-tag, others to `latest`.
+3. **github-release**: creates the release (marked pre-release when applicable) with the changelog section as notes.
+
+**Recovery.** Every job can be re-run from the Actions tab. If the version is already on npm with the identical tarball, publish succeeds without publishing again; if npm has *different* contents for that version, it fails and you release the next patch version. The GitHub release is created only if it does not exist yet.
+
+**Validation of the workflow itself.** CI runs a pinned, checksum-verified `actionlint` on every PR, and `test/release.test.mjs` tests the release gates and rejects plain YAML scalars that contain `: `. A green PR check is not a release rehearsal: the publish path itself has not run (nothing has been published to test it).
 
 Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](MAINTAINER_SETUP.md).
 
@@ -15,12 +17,14 @@ Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](M
 | Item | Status |
 |---|---|
 | `package.json` version | `2.0.0` (not tagged, not published) |
-| CHANGELOG | `## [2.0.0] — Unreleased`; set the date when you tag |
-| Tests and coverage on the Windows dev machine | 100 tests (99 pass, 1 POSIX-only skip); 96.85 % lines / 86.30 % branches |
-| CI on Linux and macOS | runs on the PR; check the results before you tag |
-| Package check | 25 files, 45.3 kB packed (145.3 kB unpacked), 0 dependencies, installs and runs from the tarball |
+| CHANGELOG | `## [2.0.0] — Unreleased`; the release gate fails until you set the date |
+| Tests and coverage on the Windows dev machine | see [FINAL_VALIDATION_REPORT.md](FINAL_VALIDATION_REPORT.md) for the exact SHA, counts and coverage |
+| CI on Linux, macOS and Windows | runs on PR #6; check every workflow (not only the required checks) before you tag |
+| Release workflow | parses (PyYAML) and is linted by actionlint in CI; never executed end to end |
+| Package check | 26 files, about 55 kB packed, 0 dependencies, installs and runs from the tarball |
 | npm trusted publisher and `npm` environment | **manual: not configured yet** |
 | Live agent checks | **none yet**; see the table below |
+| Independent requalification | **pending**: see [REQUALIFICATION_HANDOFF.md](REQUALIFICATION_HANDOFF.md) |
 | npm `latest` today | `1.0.3`; 1.1.0 was tagged but never published |
 
 ## Steps
@@ -29,23 +33,24 @@ Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](M
 git switch main && git pull                 # after the PR is merged
 npm test && npm run coverage && npm run check:package
 # edit CHANGELOG.md: "## [2.0.0] — 2026-MM-DD"
-git commit -am "chore(release): v2.0.0"
+git commit -am "chore(release): v2.0.0" && git push origin main
 git tag -s v2.0.0 -m "v2.0.0"               # -a if you do not sign tags
-git push origin main v2.0.0
+git push origin v2.0.0
 # approve the "npm" deployment in the Actions tab
 ```
 
 Afterwards:
 
 - `npm view cli-ping@2.0.0 dist.attestations` shows the provenance attestation.
+- `npm view cli-ping@2.0.0 dist.integrity` equals the `integrity` output of the verify job.
 - `npx cli-ping@2.0.0 --version` prints `2.0.0`.
-- Announce the release only after both checks succeed (see [LAUNCH_PLAN.md](LAUNCH_PLAN.md)).
+- Announce the release only after these checks succeed (see [LAUNCH_PLAN.md](LAUNCH_PLAN.md)).
 
-**Never** move or re-push an existing tag. If a release is broken, publish `2.0.1`. Use `npm deprecate` instead of `npm unpublish`.
+**Never** move or re-push an existing tag (publish refuses a moved tag). If a release is broken, publish `2.0.1`. Use `npm deprecate` instead of `npm unpublish`.
 
 ## Manual verification per agent (fill in before announcing "verified")
 
-Use a throwaway `CLI_PING_HOME` if you prefer; the steps are in [DEMO.md](DEMO.md#live-agent-check-also-fills-the-compatibility-matrix).
+Test the candidate from the checkout or its tarball, not `npx`. A throwaway `CLI_PING_HOME` alone does not isolate agent configs; the steps are in [DEMO.md](DEMO.md#live-agent-check-also-fills-the-compatibility-matrix).
 
 | Agent | Version | OS | Done | Input/permission | No duplicates | Tester |
 |---|---|---|---|---|---|---|
