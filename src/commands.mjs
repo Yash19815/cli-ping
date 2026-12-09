@@ -108,6 +108,27 @@ export function planUninstall(home) {
   return { plans, errors };
 }
 
+/** Agent files that still reference the cli-ping runtime after an uninstall pass. */
+export function findResidualHooks(home, plans = []) {
+  const files = new Set(plans.map((p) => p.filePath));
+  for (const adapter of CLI_ADAPTERS) {
+    files.add(adapter.targetPath(home));
+    for (const extra of adapter.extraPaths?.(home) || []) files.add(extra);
+  }
+  const residual = [];
+  for (const file of files) {
+    let text;
+    try {
+      text = readTextOrNull(file);
+    } catch {
+      residual.push(file); // unreadable: cannot verify it is clean
+      continue;
+    }
+    if (text && text.includes(".cli-ping") && text.includes("notify.mjs")) residual.push(file);
+  }
+  return residual;
+}
+
 export async function runUninstall(home, { yes = false, dryRun = false, keepConfig = false } = {}) {
   console.log("");
   console.log(c.bold(c.yellow(`cli-ping uninstall${dryRun ? " (dry run)" : ""}`)));
@@ -125,15 +146,21 @@ export async function runUninstall(home, { yes = false, dryRun = false, keepConf
     console.log("Cancelled.");
     return;
   }
-  if (errors.length) {
-    process.exitCode = 1;
-    console.log(c.yellow("  Some agent files could not be read; they were left unchanged."));
-  }
+  if (errors.length) console.log(c.yellow("  Some agent files could not be read; they were left unchanged."));
   const release = fs.existsSync(dir) ? acquireLock(path.join(dir, "setup.lock")) : () => {};
   try {
     applyPlans(changes, { backup: false });
   } finally {
     release();
+  }
+  // The runtime and its config must outlive every hook that still calls them.
+  const residual = findResidualHooks(home, plans);
+  if (errors.length || residual.length) {
+    process.exitCode = 1;
+    for (const file of residual) console.log(`  ${c.red("[remains]".padEnd(12))} ${file}`);
+    console.log(c.yellow(`\nUninstall incomplete: cli-ping hooks may still be active, so ${dir} (runtime and config) was kept.`));
+    console.log(c.yellow("  Fix or remove the files listed above, then run `cli-ping --uninstall` again."));
+    return;
   }
   if (fs.existsSync(dir) && !keepConfig) fs.rmSync(dir, { recursive: true, force: true });
   if (changes.length === 0) console.log(c.dim("  No active cli-ping hooks were found."));

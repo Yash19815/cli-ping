@@ -1,3 +1,4 @@
+import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -19,7 +20,7 @@ function home(config = { version: 2, serverUrl: "https://ntfy.example.com", topi
 }
 const cfgOf = (h) => JSON.parse(fs.readFileSync(path.join(h, ".cli-ping", "config.json"), "utf8"));
 const cli = (args, h, input = "") =>
-  spawnSync(process.execPath, [CLI_BIN, ...args], { env: { ...process.env, CLI_PING_HOME: h, NO_COLOR: "1" }, encoding: "utf8", input });
+  spawnSync(process.execPath, [CLI_BIN, ...args], { env: { ...process.env, ...homeEnv(h), NO_COLOR: "1" }, encoding: "utf8", input });
 
 function withExitCode(fn) {
   return async (...a) => {
@@ -235,6 +236,52 @@ test("--help documents every command and --version matches package.json", () => 
     }
     const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
     assert.equal(cli(["--version"], h).stdout.trim(), pkg.version);
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("IR-15: a hook that cannot be removed keeps the runtime; a rerun after the fix completes", () => {
+  const h = home();
+  try {
+    const runner = path.join(h, ".cli-ping", "notify.mjs");
+    fs.writeFileSync(runner, buildRunnerScript());
+    const claude = CLI_ADAPTERS.find((a) => a.id === "claude");
+    const gemini = CLI_ADAPTERS.find((a) => a.id === "gemini");
+    claude.install(h, runner);
+    gemini.install(h, runner);
+    const settings = path.join(h, ".claude", "settings.json");
+    const good = JSON.parse(fs.readFileSync(settings, "utf8"));
+    const odd = JSON.stringify({ ...good, hooks: { ...good.hooks, Stop: [...good.hooks.Stop, "stray"] } }, null, 2);
+    fs.writeFileSync(settings, odd);
+
+    const r = cli(["--uninstall", "--yes"], h);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /remains/);
+    assert.ok(fs.existsSync(runner), "runtime kept: Claude's hooks still call it");
+    assert.equal(fs.readFileSync(settings, "utf8"), odd, "refused file is byte-identical");
+    assert.equal(gemini.isConfigured(h), false, "other agents are still cleaned up");
+
+    // An unmanaged event with an unknown shape is preserved, not normalised away.
+    fs.writeFileSync(settings, JSON.stringify({ ...good, hooks: { ...good.hooks, SessionStart: { future: "shape" } } }, null, 2));
+    const again = cli(["--uninstall", "--yes"], h);
+    assert.equal(again.status, 0, again.stdout);
+    assert.equal(claude.isConfigured(h), false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(settings, "utf8")).hooks.SessionStart, { future: "shape" });
+    assert.ok(!fs.existsSync(path.join(h, ".cli-ping")), "runtime removed once nothing references it");
+    assert.equal(cli(["--uninstall", "--yes"], h).status, 0, "repeated uninstall is a no-op");
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("IR-15: an unreadable agent file counts as unverified and keeps the runtime", () => {
+  const h = home();
+  try {
+    fs.mkdirSync(path.join(h, ".gemini", "settings.json"), { recursive: true }); // a folder where a file belongs
+    const r = cli(["--uninstall", "--yes"], h);
+    assert.equal(r.status, 1, r.stdout);
+    assert.ok(fs.existsSync(path.join(h, ".cli-ping", "config.json")));
   } finally {
     fs.rmSync(h, { recursive: true, force: true });
   }
