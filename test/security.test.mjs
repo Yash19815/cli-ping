@@ -1,4 +1,5 @@
 // Regression tests for the Phase 1 findings in docs/AUDIT.md (F-01..F-23).
+import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -50,7 +51,7 @@ function recorder(responses = []) {
 
 const cli = (args, home, extraEnv = {}) =>
   spawnSync(process.execPath, [CLI_BIN, ...args], {
-    env: { ...process.env, CLI_PING_HOME: home, NO_COLOR: "1", ...extraEnv },
+    env: { ...process.env, ...homeEnv(home), NO_COLOR: "1", ...extraEnv },
     encoding: "utf8",
     input: "",
   });
@@ -289,7 +290,7 @@ test("delivery failures are recorded without secrets and never throw", async () 
 test("hook runner exits 0 with no stdout on missing/invalid config and unreachable server", async () => {
   const runner = path.resolve("src/notify-runtime.mjs");
   const run = (home, args) =>
-    spawnSync(process.execPath, [runner, ...args], { env: { ...process.env, CLI_PING_HOME: home }, input: "{not json", encoding: "utf8", timeout: 15000 });
+    spawnSync(process.execPath, [runner, ...args], { env: { ...process.env, ...homeEnv(home) }, input: "{not json", encoding: "utf8", timeout: 15000 });
   const empty = tempHome();
   const broken = tempHome();
   fs.mkdirSync(path.join(broken, ".cli-ping"));

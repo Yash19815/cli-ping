@@ -2,6 +2,7 @@
 // Dependency-free micro-benchmark for cli-ping. Uses only a throwaway temp
 // home and a local HTTP sink on 127.0.0.1 — never contacts a real ntfy server.
 // Usage: node scripts/bench.mjs [repoRoot] [iterations]
+import { homeEnv } from "./test-env.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -55,7 +56,7 @@ s.listen(0, "127.0.0.1", () => process.stdout.write(String(s.address().port) + "
 const srv = spawn(process.execPath, [sink], { stdio: ["ignore", "pipe", "ignore"] });
 const port = await new Promise((resolve) => srv.stdout.once("data", (d) => resolve(Number(String(d).trim()))));
 
-const env = { CLI_PING_HOME: home, NO_COLOR: "1" };
+const env = { ...homeEnv(home), NO_COLOR: "1" };
 const cli = path.join(root, "bin", "cli-ping.mjs");
 const result = { node: process.version, platform: process.platform, iterations: N };
 try {

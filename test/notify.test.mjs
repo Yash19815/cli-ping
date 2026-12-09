@@ -1,3 +1,4 @@
+import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -136,7 +137,7 @@ test("generated notify.mjs outputs {} on stdout when --json-stdout is set", () =
   try {
     const res = spawnSync(process.execPath, [runnerPath, "--agent", "Gemini CLI", "--event", "Start", "--json-stdout"], {
       input: JSON.stringify({ session_id: "gem-1" }),
-      env: { ...process.env, CLI_PING_HOME: home },
+      env: { ...process.env, ...homeEnv(home) },
       encoding: "utf8",
     });
     assert.equal(res.status, 0);

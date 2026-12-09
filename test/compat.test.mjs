@@ -1,5 +1,6 @@
 // Cross-adapter contract: idempotent install, unrelated config preserved,
 // clean uninstall, and hook commands that cannot pollute model context.
+import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -119,7 +120,7 @@ test("generic integration: `cli-ping notify` delivers start/done with duration f
   );
   const run = (args) =>
     new Promise((resolve) => {
-      const child = spawn(process.execPath, [path.resolve("bin/cli-ping.mjs"), "notify", ...args], { env: { ...process.env, CLI_PING_HOME: home } });
+      const child = spawn(process.execPath, [path.resolve("bin/cli-ping.mjs"), "notify", ...args], { env: { ...process.env, ...homeEnv(home) } });
       let out = "";
       child.stdout.on("data", (d) => (out += d));
       child.on("close", (status) => resolve({ status, out: out.trim() }));

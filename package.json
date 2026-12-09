@@ -24,8 +24,8 @@
   },
   "scripts": {
     "start": "node ./bin/cli-ping.mjs",
-    "test": "node --test",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-exclude=test/** --test-coverage-exclude=scripts/** --test-coverage-lines=90 --test-coverage-branches=85",
+    "test": "node --import ./scripts/test-env.mjs --test",
+    "coverage": "node --import ./scripts/test-env.mjs --test --experimental-test-coverage --test-coverage-exclude=test/** --test-coverage-exclude=scripts/** --test-coverage-lines=90 --test-coverage-branches=85",
     "check:package": "node scripts/check-package.mjs",
     "bench": "node scripts/bench.mjs"
   },

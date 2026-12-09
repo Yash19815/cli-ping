@@ -1,3 +1,4 @@
+import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -133,7 +134,7 @@ test("CLI_PING_DEBUG prints only the reason word to stderr", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-dbg-"));
   try {
     const r = spawnSync(process.execPath, [path.resolve("src/notify-runtime.mjs"), "--agent", "X", "--event", "done", "--payload", "{}"], {
-      env: { ...process.env, CLI_PING_HOME: home, CLI_PING_DEBUG: "1" },
+      env: { ...process.env, ...homeEnv(home), CLI_PING_DEBUG: "1" },
       encoding: "utf8",
     });
     assert.equal(r.status, 0);

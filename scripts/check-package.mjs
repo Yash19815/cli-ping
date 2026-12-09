@@ -2,6 +2,7 @@
 // Validate the npm tarball: contents, zero dependencies, self-contained hook
 // runtime, size budget, and that the packed CLI installs and runs.
 // Usage: node scripts/check-package.mjs
+import { homeEnv } from "./test-env.mjs";
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -42,7 +43,7 @@ try {
   npm(["install", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", path.join(tmp, info.filename)]);
   const bin = path.join(prefix, "node_modules", "cli-ping", "bin", "cli-ping.mjs");
   const home = fs.mkdtempSync(path.join(tmp, "home-"));
-  const env = { ...process.env, CLI_PING_HOME: home, NO_COLOR: "1" };
+  const env = { ...process.env, ...homeEnv(home), NO_COLOR: "1" };
   assert.equal(execFileSync(process.execPath, [bin, "--version"], { encoding: "utf8", env }).trim(), pkg.version);
   assert.match(execFileSync(process.execPath, [bin, "--help"], { encoding: "utf8", env }), /cli-ping notify/);
   const dry = execFileSync(process.execPath, [bin, "--dry-run", "--yes", "--server", "http://127.0.0.1:1"], { encoding: "utf8", env });
