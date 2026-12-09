@@ -39,7 +39,6 @@ Phases 0–10 complete. Draft PR #6: all 22 CI checks pass (3 OS × Node 20–26
 2. Configure the npm trusted publisher and the `npm` environment (`docs/MAINTAINER_SETUP.md`).
 3. Live-check the agents (issue #1). Tag `v2.0.0` only after that (`docs/RELEASE_CHECKLIST.md`).
 4. Upload the social preview PNG, and optionally add a branch ruleset.
-5. Run `git remote set-url origin https://github.com/Yash19815/cli-ping.git`; the remote still uses the old repository name.
 
 ## Continuation
 

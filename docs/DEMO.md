@@ -4,20 +4,27 @@ There are no screenshots or recordings in this repository yet. Please don't add 
 
 ## Terminal recording (about 60 s)
 
-Use a throwaway home directory so that your real agent configs are not touched:
+Run the checkout itself, not `npx cli-ping`: until 2.0.0 is published, npx installs the older version from npm. Use `node bin/cli-ping.mjs` from the repository, or `npm pack` and `npm install -g ./cli-ping-2.0.0.tgz` in a disposable prefix.
+
+`CLI_PING_HOME` only moves `~/.cli-ping`; agents find their own config through your real home directory. Point the home directory itself (and every agent's config-dir variable) at a throwaway folder, or record in a disposable OS user account:
 
 ```sh
-export CLI_PING_HOME="$(mktemp -d)"     # PowerShell: $env:CLI_PING_HOME = (New-Item -ItemType Directory -Path "$env:TEMP\cli-ping-demo").FullName
-mkdir -p "$CLI_PING_HOME/.claude"       # makes Claude Code "detected"
-npx cli-ping --dry-run                  # 1. show the planned changes
-npx cli-ping                            # 2. run the wizard: public ntfy.sh, prefix "demo", minimal privacy
-npx cli-ping --status                   # 3. topic and token masked
-npx cli-ping --test                     # 4. phone buzzes
-npx cli-ping notify --agent "Claude Code" --event start --session demo
+export DEMO="$(mktemp -d)"
+export HOME="$DEMO" USERPROFILE="$DEMO" CLI_PING_HOME="$DEMO"
+unset CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_CLI_HOME COPILOT_HOME XDG_CONFIG_HOME PI_CODING_AGENT_DIR
+mkdir -p "$DEMO/.claude"                       # makes Claude Code "detected"
+alias cli-ping="node $PWD/bin/cli-ping.mjs"
+cli-ping --dry-run                             # 1. show the planned changes
+cli-ping                                       # 2. run the wizard: public ntfy.sh, prefix "demo", minimal privacy
+cli-ping --status                              # 3. topic and token masked
+cli-ping --test                                # 4. phone buzzes
+cli-ping notify --agent "Claude Code" --event start --session demo
 sleep 12
-npx cli-ping notify --agent "Claude Code" --event done --session demo   # 5. "Task finished"
-npx cli-ping --uninstall --yes          # 6. clean removal
+cli-ping notify --agent "Claude Code" --event done --session demo   # 5. "Task finished"
+cli-ping --uninstall --yes                     # 6. clean removal
 ```
+
+On Windows PowerShell set `$env:USERPROFILE`, `$env:HOME` and `$env:CLI_PING_HOME` to the same new folder and clear the agent variables with `Remove-Item Env:CODEX_HOME` (and so on).
 
 Suggested tools: [asciinema](https://asciinema.org/) or [VHS](https://github.com/charmbracelet/vhs) for the terminal, and the phone's built-in screen recorder for the notification. Before you publish, blur or crop the topic name. On public ntfy.sh the topic name is the only secret.
 
@@ -25,7 +32,8 @@ Suggested tools: [asciinema](https://asciinema.org/) or [VHS](https://github.com
 
 For each agent you have installed:
 
-1. Run `npx cli-ping` and select the agent.
+1. Run `node bin/cli-ping.mjs` from the checkout (or the installed candidate tarball) and select the agent. This edits your real agent config; `--uninstall` removes it again.
+   For Codex, open `/hooks` and trust the cli-ping hooks.
 2. Restart the agent, then give it a task that takes more than 10 s. Expect **Task finished**.
 3. Ask it to run a shell command that needs approval. Expect **Needs your input**.
 4. Press Esc or Stop in the middle of a turn. Expect no alert on Cursor (aborted turns are ignored); on the other agents, expect the agent's normal *Stop* behaviour.

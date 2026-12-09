@@ -39,7 +39,7 @@ Awesome lists, such as awesome-claude-code and awesome-ntfy: open a PR **only af
 
 > **Self-hosted ntfy + AI coding agents: get a push when the agent is done or waiting for you**
 >
-> Small MIT tool I've been building: `npx cli-ping` sets up hooks for Claude Code, Codex, Gemini CLI and others to post to your ntfy server. Optional Docker setup uses the official image pinned by digest, asks before it installs or starts anything, lets you choose LAN or localhost binding, and can turn on deny-all plus a token. No telemetry, no account, and nothing leaves your network unless you point it at ntfy.sh. Repo: https://github.com/Yash19815/cli-ping
+> Small MIT tool I've been building: `npx cli-ping` sets up hooks for Claude Code, Codex, Gemini CLI and others to post to your ntfy server. Optional Docker setup uses the official image pinned by digest, asks before it installs or starts anything, lets you choose LAN or localhost binding, and can turn on deny-all plus a token. No telemetry and no account. Nothing leaves your network unless you point it at ntfy.sh or turn on the optional upstream relay for instant iOS delivery. Repo: https://github.com/Yash19815/cli-ping
 
 ### Short post (X / Bluesky / Mastodon)
 

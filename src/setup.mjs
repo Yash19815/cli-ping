@@ -207,7 +207,7 @@ export async function runSetup(home, { yes = false, dryRun = false, flags = {} }
 
   const status = readConfigStatus(home);
   if (status.parseError) {
-    throw new Error(`${status.file} is not valid JSON (${status.parseError}). Fix it or run 'cli-ping config reset' after backing it up; it was not overwritten.`);
+    throw new Error(`${status.file} is not valid JSON (${status.parseError}). Fix it by hand, or move it aside and run cli-ping again to recreate it; it was not overwritten.`);
   }
   const existing = status.exists ? migrateConfig(status.raw) : null;
 

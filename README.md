@@ -16,11 +16,13 @@
 npx cli-ping
 ```
 
-- **Zero tokens.** Notifications come from the agents' own lifecycle hooks, so no model call is involved, no prompt is added and nothing is added to the context window.
+> Testing an unreleased checkout (for example the 2.0.0 candidate before it is on npm)? `npx cli-ping` installs the latest *published* version instead. Run `node bin/cli-ping.mjs` from the checkout, or install the tarball that `npm pack` produces. See [docs/DEMO.md](docs/DEMO.md).
+
+- **Zero tokens.** Notifications come from the agents' own lifecycle hooks. cli-ping makes no model call and its hooks print nothing (or an empty JSON object) back to the agent, so it adds no prompt text.
 - **Zero dependencies.** The package uses only Node.js built-ins (Node 20+). It needs no account and runs no background process.
-- **Private by default.** A notification says *which agent* and *what happened*, and that is all. Message excerpts are opt-in and redacted. See [what is sent](docs/PRIVACY.md).
+- **Minimal by default.** A notification says *which agent* and *what happened*, and that is all. Message excerpts are opt-in and redacted on a best-effort basis. The topic itself is a capability: on a server without access control, anyone who knows it can read your notifications. See [what is sent](docs/PRIVACY.md).
 - **Your server or ntfy.sh.** cli-ping works with public [ntfy.sh](https://ntfy.sh), any self-hosted ntfy server, or a local Docker container that the wizard can set up for you. Notifications reach Android and iOS.
-- **Safe to try.** Every config change is backed up and applied as one transaction, and `--dry-run` shows the changes first. `cli-ping --uninstall` removes everything it added.
+- **Safe to try.** Agent config files are backed up (`*.cli-ping.bak`, the most recent pre-edit copy) and replaced atomically; if a later file in the same run fails, earlier ones are restored unless you changed them meanwhile. `--dry-run` shows the changes first. `cli-ping --uninstall` removes the hooks and `~/.cli-ping`; it keeps the backups and any Docker container and volumes, and reports any hook it could not remove.
 
 ## How it works
 
@@ -33,7 +35,7 @@ flowchart LR
 
 1. The setup wizard detects the agents you have installed. It then adds one hook entry per event to each agent's own config file and leaves your other settings alone.
 2. When you submit a prompt, the hook records a start time. When the agent stops, asks a question or hits an error, the hook decides whether to notify you. It checks minimum duration, quiet hours, per-agent switches and duplicates, then posts one short message to ntfy.
-3. The hook always exits `0` within a bounded time (5 s by default), so it cannot break or noticeably slow the agent.
+3. The hook always exits `0`. Delivery waits at most `timeoutMs` per attempt (5 s by default, 15 s maximum) plus process start-up, so an unreachable server can delay the agent's next step by that much. It never makes the agent fail.
 
 ## Quick start
 
@@ -64,7 +66,7 @@ npx cli-ping --dry-run        # show every file that would change, write nothing
 | Pi Coding Agent | ✓ | ✓ | — | `~/.pi/agent/extensions/cli-ping.js` |
 | **Anything else** | ✓ | ✓ | ✓ | [`cli-ping notify`](docs/INTEGRATIONS.md) |
 
-Each integration matches the agent's published hook documentation and is covered by automated tests. None has yet been checked against a live agent build for v2. [AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md) lists the sources, payload fields and known gaps. A reported live check is the most useful contribution you can make.
+Each integration is built from the agent's published documentation or source and covered by automated tests with simulated payloads. None has yet been checked against a live agent build for v2. Codex skips new or changed hooks until you trust them in `/hooks`. OpenCode needs V2, or V1 1.18.29 or newer. Cursor's start event is not yet verified. [AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md) lists, per agent, what is source-verified, spec-verified or mock-tested, and which `*_HOME` / config-dir variables are honoured. A reported live check is the most useful contribution you can make.
 
 ## What your phone receives
 
@@ -86,10 +88,10 @@ Change the level with `cli-ping config set privacy standard`. Secrets in `detail
 | `cli-ping --doctor` | Check Node, config, hooks, server reachability, token and last delivery |
 | `cli-ping --test` | Send a test notification |
 | `cli-ping config set <key> <value>` | Quiet hours, priorities, per-agent switches… see [CONFIGURATION.md](docs/CONFIGURATION.md) |
-| `cli-ping --export` / `--import <file>` | Move settings between machines (token excluded unless `--include-secrets`) |
+| `cli-ping --export` / `--import <file>` | Move preferences between machines (topic and token excluded unless `--include-secrets`) |
 | `cli-ping --history` | Local log of recent notifications (off by default) |
 | `cli-ping notify --agent X --event done` | Send events from any script or tool |
-| `cli-ping --uninstall` | Remove every hook and `~/.cli-ping` (`--dry-run` to preview) |
+| `cli-ping --uninstall` | Remove cli-ping's hooks and `~/.cli-ping`; backups and Docker resources are kept (`--dry-run` to preview) |
 
 ## Self-hosting ntfy
 
@@ -97,7 +99,8 @@ Choose *Self-hosted → Start a local Docker container* in the wizard. cli-ping 
 
 - uses the official `binwiederhier/ntfy` image, pinned by version and digest
 - asks before installing anything (it never pipes a script into a shell and never runs `sudo`)
-- labels the container so that it never touches containers it did not create
+- labels the container so that it never touches containers or volumes it did not create, and refuses a remote Docker context
+- replaces an existing cli-ping container only after the new one passes a health check, and restores the old one otherwise
 - keeps data in named volumes
 - asks whether the server should be reachable from your LAN or from this computer only
 - offers access control (deny anonymous access plus a token) and iOS instant-delivery relaying, each opt-in
@@ -108,7 +111,7 @@ For access from outside your network, put the server behind HTTPS (for example, 
 
 Start with `cli-ping --doctor`. Common causes:
 
-- **Nothing arrives**: check that the phone is subscribed to the exact topic and server shown by `cli-ping --status`. A self-hosted server on your LAN needs the phone on the same network. On Windows, allow the port through the firewall; the wizard prints the command.
+- **Nothing arrives**: check that the phone is subscribed to the exact topic and server the wizard printed (`--status` masks the topic; `cli-ping --export --include-secrets` shows it). A self-hosted server on your LAN needs the phone on the same network. On Windows, allow the port through the firewall; the wizard prints the command.
 - **Only some alerts arrive**: turns shorter than `minSeconds` (default 10 s) do not notify, and quiet hours or per-agent switches may apply. `CLI_PING_DEBUG=1` makes the hook print why it skipped, as a single word on stderr.
 - **iOS is delayed**: a self-hosted server needs the upstream relay for instant iOS delivery. See [PRIVACY.md](docs/PRIVACY.md#who-can-see-your-notifications).
 - **A config file is invalid**: cli-ping refuses to modify JSON it cannot parse. Fix the file, or restore it from `*.cli-ping.bak`.

@@ -15,7 +15,7 @@ cli-ping has no telemetry and no backend of its own. The only network traffic it
 | Priority and tag headers | ✓ | ✓ | ✓ |
 | `Authorization: Bearer <token>` | only if you configured a token | same | same |
 
-The following content is **never** sent in any mode: your prompts, file contents, tool inputs and outputs, environment variables, full transcripts, the working directory path, the hostname or your username.
+cli-ping never reads or attaches these fields, in any mode: your prompts, file contents, tool inputs and outputs, environment variables, full transcripts, the working directory path, the hostname or your username. In `detailed` mode the excerpt is the agent's own last message, and that text can quote any of them; redaction of secrets in it is best-effort.
 
 `detailed` mode must be chosen explicitly: the wizard asks for confirmation, or you run `cli-ping config set privacy detailed`. Configs from cli-ping 1.x had no privacy setting and sent message excerpts. They are migrated to `minimal`.
 
@@ -47,9 +47,9 @@ Redaction **cannot** recognise every secret format, so treat `detailed` mode as 
 | `~/.cli-ping/state/*.timer`, `*.sent` | start timestamps and dedup markers, keyed by `agent-sha256(session)[:16]` | `0600` |
 | `~/.cli-ping/state/status.json` | time, agent and error category of the last delivery; no endpoint, topic, token or text | `0600` |
 | `~/.cli-ping/state/history.jsonl` | **only if `history.enabled`**: time, agent, event, sent/skipped reason; never message text | `0600`, capped at `history.maxEntries` |
-| `<agent config>.cli-ping.bak` | the original agent config before cli-ping first changed it | `0600` |
+| `<agent config>.cli-ping.bak` | the agent config as it was just before cli-ping's most recent change to it (each change replaces the previous backup) | `0600` |
 
-State files older than 24 hours are pruned, and at most 500 are kept. `cli-ping --uninstall` removes `~/.cli-ping` and every hook entry. The `.cli-ping.bak` backups are kept so that you can compare them against your config.
+State files older than 24 hours are pruned on every hook event, and at most 500 are kept (a running turn's start-time file is never pruned by the count limit). `cli-ping --uninstall` removes every cli-ping hook entry, then `~/.cli-ping`; if any hook entry could not be removed it keeps `~/.cli-ping`, lists what remains and exits with status 1. The `.cli-ping.bak` backups are kept so that you can compare them against your config.
 
 ## Debugging
 

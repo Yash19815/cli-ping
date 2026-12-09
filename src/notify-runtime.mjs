@@ -221,7 +221,8 @@ export function resolveEndpoint(raw) {
     (typeof raw.serverUrl === "string" && typeof raw.topic === "string" && raw.topic
       ? `${raw.serverUrl.replace(/\/+$/, "")}/${raw.topic}`
       : "");
-  if (!candidate) return "";
+  // A query string or fragment is never part of an ntfy topic URL (`?` alone leaves URL.search empty).
+  if (!candidate || /[?#]/.test(candidate)) return "";
   try {
     const u = new URL(candidate);
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";

@@ -17,6 +17,7 @@ import {
   sessionKey,
   encodeHeader,
   main as runtimeMain,
+  resolveEndpoint,
 } from "../src/notify-runtime.mjs";
 import { acquireLock, applyPlans, writeFileAtomic, BACKUP_SUFFIX } from "../src/fsutil.mjs";
 import { exportConfig, mask, maskEndpoint, migrateConfig, prepareImport } from "../src/config.mjs";
@@ -585,4 +586,13 @@ test("IR-11: a redacted export imports only where the same server is already con
     assert.match(r.errors[0], /has no topic/);
   }
   assert.equal(prepareImport(JSON.stringify(exportConfig(current, { includeSecrets: true })), null).ok, true, "a full export still imports anywhere");
+});
+
+test("IR-20: an endpoint with a query string or fragment is rejected, as documented", () => {
+  for (const endpoint of ["https://ntfy.sh/t?auth=x", "https://ntfy.sh/t#frag", "https://ntfy.sh/t?"]) {
+    assert.equal(resolveEndpoint({ endpoint }), "", endpoint);
+    assert.equal(prepareImport(JSON.stringify({ endpoint }), null).ok, false, endpoint);
+  }
+  assert.equal(resolveEndpoint({ serverUrl: "https://ntfy.sh", topic: "t?x=1" }), "");
+  assert.equal(resolveEndpoint({ endpoint: "https://ntfy.sh/t" }), "https://ntfy.sh/t");
 });

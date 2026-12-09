@@ -32,7 +32,7 @@ Baseline: `6b9c973` (1.1.0 source). Findings refer to [AUDIT.md](AUDIT.md). Regr
 | F-24 | P3 | `"` in runner path | **Fixed.** Rejected with guidance | `buildHookCommand` |
 | F-25 | P3 | 250 ms stdin window | **Fixed.** 1 s or end of input, 1 MiB cap | runtime |
 | F-26 | P3 | Pi timer reset, no input event | **Fixed.** `preserve_existing`, `ui_prompt_start` | `runtime.test.mjs` |
-| F-27 | P3 | CHANGELOG gap, old origin URL | **Changelog fixed.** The local `origin` remote still uses the old repository name, which GitHub redirects. To fix it: `git remote set-url origin https://github.com/Yash19815/cli-ping.git` | — |
+| F-27 | P3 | CHANGELOG gap, old origin URL | **Fixed.** Changelog gap closed; `origin` already points to `cli-ping.git`. | — |
 | F-28 | P3 | Missing management features | **Fixed** (Phase 3) | `commands.test.mjs` |
 
 ## Findings from review during this work (all fixed)
