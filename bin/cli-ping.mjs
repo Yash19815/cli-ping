@@ -36,7 +36,7 @@ ${c.yellow("Manage")}
   cli-ping config set <key> <val>  e.g. privacy standard | quietHours.enabled true | perAgent.codex.enabled false
   cli-ping config unset <key>      Restore a key's default
   cli-ping config reset            Reset preferences to safe defaults (keeps server, topic, token)
-  cli-ping --export [file]         Export preferences (token excluded; --include-secrets to include it)
+  cli-ping --export [file]         Export preferences (topic and token excluded; --include-secrets includes them)
   cli-ping --import <file>         Validate and import preferences
   cli-ping --history [--clear]     Show or clear local notification history (off by default)
   cli-ping --uninstall [--yes]     Remove all cli-ping hooks and ~/.cli-ping (add --dry-run to preview, --keep-config to keep it)

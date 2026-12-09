@@ -6,6 +6,9 @@ export { CONFIG_VERSION, DEFAULTS, getConfigPath, loadConfig, normalizeConfig };
 
 /** Keys that hold secrets and are excluded from exports unless asked. */
 export const SECRET_KEYS = ["authToken"];
+// Anyone who knows the topic (it is part of the endpoint URL) can read and send
+// notifications on a server without access control, so it is a capability too.
+export const CAPABILITY_KEYS = ["topic", "endpoint"];
 
 /**
  * Upgrade an older config to the current schema. v1 configs never had a
@@ -52,7 +55,16 @@ export function maskEndpoint(endpoint) {
 /** Config copy for export: secrets removed unless includeSecrets. */
 export function exportConfig(config, { includeSecrets = false } = {}) {
   const out = { ...config };
-  if (!includeSecrets) for (const k of SECRET_KEYS) delete out[k];
+  if (!includeSecrets) {
+    if (!out.serverUrl && out.endpoint) {
+      try {
+        out.serverUrl = new URL(out.endpoint).origin;
+      } catch {
+        // Invalid endpoint: nothing to keep.
+      }
+    }
+    for (const k of [...SECRET_KEYS, ...CAPABILITY_KEYS]) delete out[k];
+  }
   delete out.updatedAt;
   return out;
 }
@@ -76,6 +88,15 @@ export function prepareImport(text, current) {
     parsed = JSON.parse(String(text).replace(/^﻿/, ""));
   } catch (err) {
     return { ok: false, errors: [`not valid JSON: ${err.message}`] };
+  }
+  // A default export has no topic: take it from the current config, but only for the same server.
+  if (parsed && typeof parsed === "object" && !parsed.topic && !parsed.endpoint) {
+    const here = current ? resolveEndpoint(current) : "";
+    if (!here || !parsed.serverUrl || !sameOrigin(parsed.serverUrl, here)) {
+      return { ok: false, errors: ["the file has no topic (default exports leave it out); import it where cli-ping already uses this server, or export with --include-secrets"] };
+    }
+    parsed.topic = new URL(here).pathname.split("/").filter(Boolean).pop();
+    parsed.endpoint = here;
   }
   const merged = { ...migrateConfig(parsed) };
   const newEndpoint = normalizeConfig(merged).config?.endpoint;

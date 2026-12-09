@@ -458,13 +458,14 @@ test("status, doctor and config get never print the token or full topic; export 
       assert.ok(!out.includes(TOKEN), `${args.join(" ")} leaked token`);
       assert.ok(!out.includes(TOPIC), `${args.join(" ")} leaked topic`);
     }
-    // An export must carry the topic to be importable; the token stays out unless asked.
+    // IR-11: the topic is a capability like the token; both stay out unless asked.
     const plain = cli(["--export"], home);
     assert.ok(!plain.stdout.includes(TOKEN));
-    assert.ok(plain.stdout.includes(TOPIC));
+    assert.ok(!plain.stdout.includes(TOPIC));
     const withSecrets = cli(["--export", "--include-secrets"], home);
     assert.ok(withSecrets.stdout.includes(TOKEN));
-    assert.match(withSecrets.stderr, /contains your access token/);
+    assert.ok(withSecrets.stdout.includes(TOPIC));
+    assert.match(withSecrets.stderr, /contains your topic and access token/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -474,6 +475,7 @@ test("export/import round-trip keeps the existing token and rejects invalid inpu
   const current = baseConfig({ authToken: TOKEN });
   const exported = JSON.stringify(exportConfig(current));
   assert.ok(!exported.includes(TOKEN));
+  assert.ok(!exported.includes(TOPIC));
   const ok = prepareImport(exported, current);
   assert.equal(ok.ok, true);
   assert.equal(ok.config.authToken, TOKEN);
@@ -555,4 +557,32 @@ test("notify subcommand validates input and works for custom CLIs", () => {
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("IR-11: default exports carry no topic, endpoint or token, for public and custom servers", () => {
+  for (const cfg of [baseConfig({ authToken: TOKEN }), { version: 2, endpoint: `https://ntfy.example.com:8443/base/${TOPIC}`, authToken: TOKEN }]) {
+    const out = exportConfig(cfg);
+    const text = JSON.stringify(out);
+    assert.ok(!text.includes(TOPIC) && !text.includes(TOKEN), text);
+    assert.equal(out.serverUrl, new URL(cfg.endpoint).origin, "the server origin is kept so the file can be matched on import");
+    const full = exportConfig(cfg, { includeSecrets: true });
+    assert.equal(full.endpoint, cfg.endpoint);
+    assert.equal(full.authToken, TOKEN);
+  }
+});
+
+test("IR-11: a redacted export imports only where the same server is already configured", () => {
+  const current = baseConfig({ authToken: TOKEN, privacy: "standard" });
+  const shared = JSON.stringify({ ...exportConfig(current), privacy: "minimal" });
+  const same = prepareImport(shared, current);
+  assert.equal(same.ok, true);
+  assert.equal(same.config.endpoint, current.endpoint, "topic filled from the current config");
+  assert.equal(same.config.privacy, "minimal");
+  assert.equal(same.config.authToken, TOKEN);
+  for (const target of [null, baseConfig({ serverUrl: "https://other.example", endpoint: `https://other.example/${TOPIC}` })]) {
+    const r = prepareImport(shared, target);
+    assert.equal(r.ok, false);
+    assert.match(r.errors[0], /has no topic/);
+  }
+  assert.equal(prepareImport(JSON.stringify(exportConfig(current, { includeSecrets: true })), null).ok, true, "a full export still imports anywhere");
 });

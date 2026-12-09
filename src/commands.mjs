@@ -326,13 +326,13 @@ export function runConfig(home, [action, key, ...rest]) {
 export function runExport(home, { file, includeSecrets = false } = {}) {
   const { config } = requireConfig(home);
   const text = `${JSON.stringify({ ...exportConfig(config, { includeSecrets }), version: CONFIG_VERSION }, null, 2)}\n`;
-  if (includeSecrets) console.error(c.yellow("Warning: the export contains your access token. Store it like a password."));
+  if (includeSecrets) console.error(c.yellow("Warning: the export contains your topic and access token. Anyone with them can read and send your notifications; store it like a password."));
   if (!file) {
     process.stdout.write(text);
     return;
   }
   writeFileAtomic(file, text, { mode: 0o600 });
-  console.error(c.green(`Exported to ${file}${includeSecrets ? "" : " (access token excluded)"}`));
+  console.error(c.green(`Exported to ${file}${includeSecrets ? "" : " (topic and access token excluded)"}`));
 }
 
 export async function runImport(home, { file, yes = false } = {}) {
@@ -349,7 +349,7 @@ export async function runImport(home, { file, yes = false } = {}) {
     return;
   }
   saveConfig(home, { ...res.config, updatedAt: new Date().toISOString() });
-  console.log(c.green("Imported. Hooks were not changed; run `npx cli-ping` to (re)install hooks for agents."));
+  console.log(c.green("Imported. Hooks were not changed; run `cli-ping` to (re)install hooks for agents."));
 }
 
 export function runHistory(home, { clear = false } = {}) {
