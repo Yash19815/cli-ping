@@ -15,7 +15,12 @@ const SDDL_ALIASES = { SY: SYSTEM_SID, BA: ADMINS_SID };
 
 export class PrivateFileError extends Error {}
 
-const sys32 = () => path.join(process.env.SystemRoot || process.env.windir || "C:\Windows", "System32");
+// Only an absolute Windows root: a relative SystemRoot/windir would resolve against the working folder.
+export function systemRoot(env = process.env) {
+  const root = [env.SystemRoot, env.windir].find((v) => typeof v === "string" && path.win32.isAbsolute(v) && /^[A-Za-z]:[\\/]/.test(v));
+  return root || "C:\\Windows";
+}
+const sys32 = () => path.win32.join(systemRoot(), "System32");
 
 export function runSystemTool(exe, args) {
   return spawnSync(path.join(sys32(), exe), args, { encoding: "utf8", windowsHide: true, timeout: 15000 });

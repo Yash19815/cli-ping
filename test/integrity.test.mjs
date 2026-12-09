@@ -7,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { applyPlans, writeFileAtomic, BACKUP_SUFFIX } from "../src/fsutil.mjs";
-import { isPrivateDacl, parseDacl, protectPrivateFile, PrivateFileError, readDacl } from "../src/winacl.mjs";
+import { isPrivateDacl, parseDacl, protectPrivateFile, PrivateFileError, readDacl, systemRoot } from "../src/winacl.mjs";
 import { saveConfig, getConfigPath } from "../src/config.mjs";
 import { CLI_ADAPTERS } from "../src/adapters/index.mjs";
 
@@ -331,4 +331,12 @@ test("IR-18: unknown fields in hook groups and other events survive install and 
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("IR-02: system tools resolve only from an absolute Windows root, never a relative SystemRoot", () => {
+  assert.equal(systemRoot({ SystemRoot: "C:\\WINDOWS" }), "C:\\WINDOWS");
+  assert.equal(systemRoot({ SystemRoot: "Windows" }), "C:\\Windows");
+  assert.equal(systemRoot({ SystemRoot: "C:Windows", windir: "D:\\Win" }), "D:\\Win");
+  assert.equal(systemRoot({ SystemRoot: "\\\\srv\\share" }), "C:\\Windows");
+  assert.equal(systemRoot({}), "C:\\Windows");
 });
