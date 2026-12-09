@@ -2,6 +2,7 @@ import path from "node:path";
 import { readTextOrNull } from "../fsutil.mjs";
 import { hasCodexCliPingNotify, unmergeCodexToml } from "../toml.mjs";
 import {
+  agentDir,
   defineAdapter,
   hasNestedSettingsHooks,
   planNestedSettingsHooks,
@@ -18,8 +19,10 @@ export const EVENTS = {
   PermissionRequest: { event: "Input", timeout: 20 },
 };
 
-const hooksPath = (home) => path.join(home, ".codex", "hooks.json");
-const tomlPath = (home) => path.join(home, ".codex", "config.toml");
+// CODEX_HOME replaces ~/.codex (https://learn.chatgpt.com/docs/hooks).
+const configDir = (home) => agentDir(home, "CODEX_HOME", [".codex"]);
+const hooksPath = (home) => path.join(configDir(home), "hooks.json");
+const tomlPath = (home) => path.join(configDir(home), "config.toml");
 
 function planRemoveLegacyNotify(home) {
   const filePath = tomlPath(home);
@@ -32,11 +35,13 @@ function planRemoveLegacyNotify(home) {
 export default defineAdapter({
   id: "codex",
   name: "OpenAI Codex CLI",
-  configDisplay: "~/.codex/hooks.json",
-  reloadHint: "Run `/quit`, then `codex resume --last`",
+  configDisplay: "~/.codex/hooks.json (or $CODEX_HOME)",
+  // Codex runs a new or changed non-managed hook only after the user trusts it; cli-ping never bypasses that.
+  reloadHint: "Run `/quit`, then `codex resume --last`, then open `/hooks` and trust the cli-ping hooks (Codex skips new or changed hooks until you do)",
   binaries: ["codex"],
-  configDir: [".codex"],
+  configDir,
   targetPath: hooksPath,
+  extraPaths: (home) => [tomlPath(home)],
   isConfigured: (home) =>
     hasNestedSettingsHooks(hooksPath(home), Object.keys(EVENTS)) || hasCodexCliPingNotify(readTextOrNull(tomlPath(home)) || ""),
   planInstall: (home, runner) => [

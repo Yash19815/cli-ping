@@ -1,5 +1,6 @@
 import path from "node:path";
 import {
+  agentDir,
   defineAdapter,
   hasNestedSettingsHooks,
   planNestedSettingsHooks,
@@ -14,15 +15,17 @@ export const EVENTS = {
   Notification: { event: "Input", matcher: "*", name: "cli-ping-input", timeout: 20000 },
 };
 
-const targetPath = (home) => path.join(home, ".gemini", "settings.json");
+// GEMINI_CLI_HOME replaces the home directory that holds .gemini (docs/reference/configuration.md).
+const configDir = (home) => path.join(agentDir(home, "GEMINI_CLI_HOME"), ".gemini");
+const targetPath = (home) => path.join(configDir(home), "settings.json");
 
 export default defineAdapter({
   id: "gemini",
   name: "Gemini CLI",
-  configDisplay: "~/.gemini/settings.json",
+  configDisplay: "~/.gemini/settings.json (or $GEMINI_CLI_HOME/.gemini)",
   reloadHint: "Restart your active `gemini` session",
   binaries: ["gemini"],
-  configDir: [".gemini"],
+  configDir,
   targetPath,
   isConfigured: (home) => hasNestedSettingsHooks(targetPath(home), Object.keys(EVENTS)),
   planInstall: (home, runner) =>

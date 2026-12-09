@@ -1,5 +1,6 @@
 import path from "node:path";
 import {
+  agentDir,
   defineAdapter,
   hasNestedSettingsHooks,
   planNestedSettingsHooks,
@@ -20,15 +21,17 @@ export const EVENTS = {
   Notification: { event: "Input", matcher: NOTIFICATION_MATCHER, timeout: 20 },
 };
 
-const targetPath = (home) => path.join(home, ".claude", "settings.json");
+// CLAUDE_CONFIG_DIR replaces ~/.claude (https://code.claude.com/docs/en/env-vars).
+const configDir = (home) => agentDir(home, "CLAUDE_CONFIG_DIR", [".claude"]);
+const targetPath = (home) => path.join(configDir(home), "settings.json");
 
 export default defineAdapter({
   id: "claude",
   name: "Claude Code",
-  configDisplay: "~/.claude/settings.json",
+  configDisplay: "~/.claude/settings.json (or $CLAUDE_CONFIG_DIR)",
   reloadHint: "Run `/exit`, then `claude --continue`",
   binaries: ["claude"],
-  configDir: [".claude"],
+  configDir,
   targetPath,
   isConfigured: (home) => hasNestedSettingsHooks(targetPath(home), Object.keys(EVENTS)),
   planInstall: (home, runner) => planNestedSettingsHooks(targetPath(home), EVENTS, "Claude Code", runner),

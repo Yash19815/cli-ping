@@ -1,17 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { MANAGED_MARKER, defineAdapter, planManagedFile, planRemoveManagedFile } from "./shared.mjs";
+import { MANAGED_MARKER, agentDir, defineAdapter, planManagedFile, planRemoveManagedFile } from "./shared.mjs";
 
 // Pi extension (pi-mono coding-agent docs/extensions.md). agent_start can fire
 // several times per prompt (retries), so Start keeps an existing timer;
 // agent_settled is the "will not continue automatically" signal; ui_prompt_start
 // fires when Pi shows a confirm/select/input prompt.
-const targetPath = (home) => path.join(home, ".pi", "agent", "extensions", "cli-ping.js");
+// PI_CODING_AGENT_DIR replaces ~/.pi/agent; global extensions load from <agentDir>/extensions
+// (getAgentDir() and discoverAndLoadExtensions() in @earendil-works/pi-coding-agent 0.83.0).
+const configDir = (home) => agentDir(home, "PI_CODING_AGENT_DIR", [".pi", "agent"], { tilde: true });
+const targetPath = (home) => path.join(configDir(home), "extensions", "cli-ping.js");
 
 export function buildPiExtensionSource(notifyScriptPath) {
   const moduleUrl = pathToFileURL(notifyScriptPath).href;
-  return `// ${MANAGED_MARKER} (zero-token ntfy push notifications). Remove with: npx cli-ping --uninstall
+  return `// ${MANAGED_MARKER} (zero-token ntfy push notifications). Remove with: cli-ping --uninstall
 const NOTIFY_MODULE = ${JSON.stringify(moduleUrl)};
 
 async function dispatch(event, payload) {
@@ -48,10 +51,10 @@ export default function cliPingExtension(pi) {
 export default defineAdapter({
   id: "pi",
   name: "Pi Coding Agent",
-  configDisplay: "~/.pi/agent/extensions/cli-ping.js",
+  configDisplay: "~/.pi/agent/extensions/cli-ping.js (or $PI_CODING_AGENT_DIR/extensions)",
   reloadHint: "Restart your active `pi` session",
   binaries: ["pi"],
-  configDir: [".pi"],
+  configDir,
   targetPath,
   isConfigured: (home) => {
     try {

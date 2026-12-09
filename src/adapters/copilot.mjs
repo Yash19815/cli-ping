@@ -1,5 +1,6 @@
 import path from "node:path";
 import {
+  agentDir,
   buildHookCommand,
   defineAdapter,
   hasNestedSettingsHooks,
@@ -21,16 +22,17 @@ const LEGACY_EVENTS = ["sessionEnd"];
 const ALL_EVENTS = [...Object.keys(EVENTS), ...LEGACY_EVENTS];
 const NAME = "GitHub Copilot CLI";
 
-// shortcut: ignores COPILOT_HOME (Copilot's relocated config dir); add it if users ask.
-const targetPath = (home) => path.join(home, ".copilot", "hooks", "cli-ping.json");
+// COPILOT_HOME replaces ~/.copilot; user hooks load from $COPILOT_HOME/hooks/ (hooks-configuration reference).
+const configDir = (home) => agentDir(home, "COPILOT_HOME", [".copilot"]);
+const targetPath = (home) => path.join(configDir(home), "hooks", "cli-ping.json");
 
 export default defineAdapter({
   id: "copilot",
   name: NAME,
-  configDisplay: "~/.copilot/hooks/cli-ping.json",
+  configDisplay: "~/.copilot/hooks/cli-ping.json (or $COPILOT_HOME/hooks)",
   reloadHint: "Start a new `copilot` CLI session",
   binaries: ["copilot"],
-  configDir: [".copilot"],
+  configDir,
   targetPath,
   isConfigured: (home) => hasNestedSettingsHooks(targetPath(home), ALL_EVENTS),
   planInstall: (home, runner) =>

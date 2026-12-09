@@ -2,15 +2,30 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { applyPlans, readTextOrNull } from "../fsutil.mjs";
+import { resolveHomeDir } from "../notify-runtime.mjs";
 
 export const MANAGED_MARKER = "Managed by cli-ping";
 
+/** The user's home directory, which holds each agent's default config folder. */
 export function getHomeDir(homeDir) {
-  return homeDir || process.env.CLI_PING_HOME || os.homedir();
+  return homeDir || os.homedir();
 }
 
+/** cli-ping's own runtime; CLI_PING_HOME relocates only this, never an agent's config. */
 export function getNotifyScriptPath(homeDir) {
-  return path.join(getHomeDir(homeDir), ".cli-ping", "notify.mjs");
+  return path.join(resolveHomeDir(homeDir), ".cli-ping", "notify.mjs");
+}
+
+/**
+ * An agent's config folder: the agent's own documented override variable when
+ * set, otherwise `home/...defaultParts`. `tilde` expands a leading `~` for
+ * agents that do so themselves.
+ */
+export function agentDir(home, envVar, defaultParts = [], { tilde = false } = {}) {
+  let override = envVar ? process.env[envVar] : "";
+  if (!override) return path.join(home, ...defaultParts);
+  if (tilde) override = override.replace(/^~(?=$|[\/])/, () => home);
+  return path.resolve(override);
 }
 
 /** Parse a JSON object; throws (never returns a default) on invalid content. */
@@ -100,6 +115,27 @@ export function detectByBinaryOrDir(binaries, configDirPath, isConfiguredFn, env
   return { detected: false, via: null };
 }
 
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Refuse (rather than normalise by deletion) an event value cli-ping does not
+ * understand: it must be absent or an array of objects, and a nested `hooks`
+ * field must itself be an array of objects. Unknown extra fields are fine.
+ */
+export function assertHookList(filePath, eventName, list) {
+  if (list === undefined) return;
+  const refuse = (what) => {
+    throw new Error(`${filePath}: hooks.${eventName} ${what}; cli-ping does not recognise this format and will not modify the file.`);
+  };
+  if (!Array.isArray(list)) refuse("is not a list");
+  for (const entry of list) {
+    if (!isPlainObject(entry)) refuse("contains an entry that is not an object");
+    if (entry.hooks !== undefined && (!Array.isArray(entry.hooks) || !entry.hooks.every(isPlainObject))) {
+      refuse("contains a group whose `hooks` is not a list of objects");
+    }
+  }
+}
+
 /** Remove cli-ping entries from a `{ hooks: { Event: [...] } }` object in place. */
 function stripCliPingEntries(list) {
   const out = [];
@@ -131,6 +167,7 @@ export function planNestedSettingsHooks(filePath, events, agentName, notifyScrip
   }
   cfg.hooks = cfg.hooks || {};
 
+  for (const hookEvent of Object.keys(events)) assertHookList(filePath, hookEvent, cfg.hooks[hookEvent]);
   for (const [hookEvent, spec] of Object.entries(events)) {
     const { out } = stripCliPingEntries(cfg.hooks[hookEvent]);
     const leaf = { type: "command", command: buildHookCommand(notifyScriptPath, agentName, spec.event, { jsonStdout }) };
@@ -149,11 +186,13 @@ export function planNestedSettingsHooks(filePath, events, agentName, notifyScrip
 export function planFlatHooks(filePath, events, buildEntry, { cleanupEvents = [] } = {}) {
   const before = readTextOrNull(filePath);
   const cfg = parseJsonObject(before, filePath);
-  if (typeof cfg.version !== "number") cfg.version = 1;
+  if (cfg.version === undefined) cfg.version = 1;
+  else if (cfg.version !== 1) throw new Error(`${filePath}: unsupported hooks file version ${JSON.stringify(cfg.version)}; cli-ping will not modify it.`);
   if (cfg.hooks !== undefined && (typeof cfg.hooks !== "object" || cfg.hooks === null || Array.isArray(cfg.hooks))) {
     throw new Error(`${filePath}: "hooks" must be an object; cli-ping will not modify it.`);
   }
   cfg.hooks = cfg.hooks || {};
+  for (const ev of [...cleanupEvents, ...Object.keys(events)]) assertHookList(filePath, ev, cfg.hooks[ev]);
   for (const ev of [...cleanupEvents, ...Object.keys(events)]) {
     if (!Array.isArray(cfg.hooks[ev])) continue;
     const { out } = stripCliPingEntries(cfg.hooks[ev]);
@@ -183,9 +222,10 @@ export function planUnmergeNestedSettingsHooks(filePath, eventNames, { deleteIfE
   const cfg = parseJsonObject(before, filePath);
   if (!cfg.hooks || typeof cfg.hooks !== "object" || Array.isArray(cfg.hooks)) return { filePath, before, content: undefined };
 
+  for (const ev of eventNames) assertHookList(filePath, ev, cfg.hooks[ev]);
   let changed = false;
   for (const ev of eventNames) {
-    if (!Array.isArray(cfg.hooks[ev])) continue;
+    if (cfg.hooks[ev] === undefined) continue;
     const { out, changed: c } = stripCliPingEntries(cfg.hooks[ev]);
     changed ||= c;
     if (out.length > 0) cfg.hooks[ev] = out;
@@ -221,7 +261,7 @@ export const asArray = (plans) => (Array.isArray(plans) ? plans : [plans]);
  * plans; writing, backup and rollback happen in fsutil.applyPlans.
  */
 export function defineAdapter(spec) {
-  const configDir = (home) => path.join(getHomeDir(home), ...spec.configDir);
+  const configDir = (home) => spec.configDir(getHomeDir(home));
   const adapter = {
     ...spec,
     detectDetail(homeDir, envPath) {

@@ -22,7 +22,7 @@ export default defineAdapter({
   configDisplay: "~/.qoder/settings.json",
   reloadHint: "Restart your active `qodercli` session",
   binaries: ["qoder", "qodercli"],
-  configDir: [".qoder"],
+  configDir: (home) => path.join(home, ".qoder"),
   targetPath,
   isConfigured: (home) => hasNestedSettingsHooks(targetPath(home), Object.keys(EVENTS)),
   planInstall: (home, runner) => planNestedSettingsHooks(targetPath(home), EVENTS, "Qoder CLI", runner),

@@ -226,7 +226,8 @@ test("OpenCode and Pi Coding Agent plugins install valid ESM and uninstall clean
     // Node 18 treats .js without a "type":"module" package.json as CJS
     fs.writeFileSync(path.join(path.dirname(ocPath), "package.json"), '{"type":"module"}');
     const ocMod = await import(pathToFileURL(ocPath).href);
-    const pluginInstance = await ocMod.default();
+    // V1 >= 1.18.29 loads a default object and calls server() (V2 calls setup(); see opencode.test.mjs)
+    const pluginInstance = await ocMod.default.server({}, {});
     assert.equal(typeof pluginInstance.event, "function");
     await pluginInstance.event({
       event: { type: "session.created", properties: { sessionID: "s1" } },

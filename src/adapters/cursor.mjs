@@ -24,7 +24,7 @@ export default defineAdapter({
   configDisplay: "~/.cursor/hooks.json",
   reloadHint: "Restart your active Cursor agent session",
   binaries: ["cursor-agent", "cursor"],
-  configDir: [".cursor"],
+  configDir: (home) => path.join(home, ".cursor"),
   targetPath,
   isConfigured: (home) => hasNestedSettingsHooks(targetPath(home), Object.keys(EVENTS)),
   planInstall: (home, runner) =>

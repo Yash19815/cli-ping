@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const CONFIG_VERSION = 2;
 export const EVENT_KINDS = ["start", "done", "input", "error"];
@@ -82,8 +82,22 @@ const LABELS = {
 };
 const TAGS = { done: "white_check_mark", input: "warning", error: "x" };
 
+// The installed copy lives at <base>/.cli-ping/notify.mjs. Hooks and plugins
+// run it without CLI_PING_HOME in their environment, so it finds its own
+// config next to itself.
+const INSTALLED_BASE = (() => {
+  try {
+    const file = fileURLToPath(import.meta.url);
+    return path.basename(file) === "notify.mjs" && path.basename(path.dirname(file)) === ".cli-ping" ? path.dirname(path.dirname(file)) : "";
+  } catch {
+    return "";
+  }
+})();
+
+/** Folder that contains `.cli-ping`: CLI_PING_HOME, else the given home, else the OS home. */
 export function resolveHomeDir(homeDir) {
-  return homeDir || process.env.CLI_PING_HOME || os.homedir();
+  if (!homeDir && INSTALLED_BASE) return INSTALLED_BASE;
+  return process.env.CLI_PING_HOME || homeDir || os.homedir();
 }
 
 export function getStateDir(homeDir) {
