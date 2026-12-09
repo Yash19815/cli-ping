@@ -1,10 +1,16 @@
 name: Release
 
-# Publishes to npm with trusted publishing (OIDC, no stored token) and
-# automatic provenance, then creates the GitHub release.
-# Trigger: push a tag vX.Y.Z that matches package.json. The publish job runs
-# in the "npm" environment; configure required reviewers there so a human
-# approves every publish (docs/MAINTAINER_SETUP.md).
+# Publishes one verified tarball to npm with trusted publishing (OIDC, no
+# stored token, automatic provenance), then creates the GitHub release.
+#
+# Trigger: push a tag vX.Y.Z (or vX.Y.Z-pre, published under the "next"
+# dist-tag) on a commit that is already on main, with package.json and a dated
+# CHANGELOG.md section that match. The publish job runs in the "npm"
+# environment; configure required reviewers there (docs/MAINTAINER_SETUP.md).
+#
+# Recovery: every job can be re-run. Publish skips a version that is already
+# published with the identical tarball and refuses one with different
+# contents; the GitHub release is created only if it does not exist yet.
 
 on:
   push:
@@ -20,51 +26,108 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      version: ${{ steps.meta.outputs.version }}
+      dist_tag: ${{ steps.meta.outputs.dist_tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      tarball: ${{ steps.pack.outputs.tarball }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+      integrity: ${{ steps.pack.outputs.integrity }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Tag matches package.json version
+      - name: Tag, package.json and CHANGELOG.md agree
+        id: meta
         env:
           TAG: ${{ github.ref_name }}
-        run: node -e 'const v=require("./package.json").version; if (process.env.TAG !== "v"+v) { console.error(`tag ${process.env.TAG} != v${v}`); process.exit(1) }'
-      - name: Changelog has an entry for this version
-        env:
-          TAG: ${{ github.ref_name }}
-        run: grep -q "^## \[${TAG#v}\]" CHANGELOG.md
+        run: |
+          node scripts/release-check.mjs verify "$TAG"
+          echo "sha=$(git rev-parse 'HEAD^{commit}')" >> "$GITHUB_OUTPUT"
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::the tagged commit is not on main"; exit 1; }
       - run: npm test
       - run: npm run coverage
       - run: npm run check:package
+      - name: Pack the release tarball once
+        id: pack
+        run: |
+          mkdir dist
+          npm pack --json --pack-destination dist > pack.json
+          node scripts/release-check.mjs pack-outputs pack.json dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarball
+          path: dist/${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+          retention-days: 30
 
   publish:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     environment:
       name: npm
-      url: https://www.npmjs.com/package/cli-ping
+      url: https://www.npmjs.com/package/cli-ping/v/${{ needs.verify.outputs.version }}
     permissions:
       contents: read
       id-token: write # OIDC for npm trusted publishing + provenance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.verify.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
+      - name: Tag still points at the verified commit
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          now=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | sort -k2 | tail -n 1 | cut -f1)
+          if [ "$now" != "$SHA" ]; then echo "::error::tag $TAG now points to '${now:-nothing}', not the verified $SHA"; exit 1; fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarball
+          path: dist
+      - name: Tarball is the one verify built
+        env:
+          TARBALL: ${{ needs.verify.outputs.tarball }}
+          SHA256: ${{ needs.verify.outputs.sha256 }}
+        run: echo "$SHA256  dist/$TARBALL" | sha256sum -c -
       - name: npm supports trusted publishing (>= 11.5.1)
-        run: node -e 'const [a,b,c]=require("child_process").execSync("npm --version").toString().trim().split(".").map(Number); if (a<11||(a===11&&(b<5||(b===5&&c<1)))) { console.error("npm too old for trusted publishing"); process.exit(1) }'
-      - run: npm publish --access public
+        run: |
+          node -e '
+            const [a, b, c] = require("child_process").execSync("npm --version").toString().trim().split(".").map(Number);
+            if (a < 11 || (a === 11 && (b < 5 || (b === 5 && c < 1)))) { console.error("npm too old for trusted publishing"); process.exit(1); }
+          '
+      - name: Publish the verified tarball (skipped if this exact tarball is already published)
+        env:
+          TARBALL: ${{ needs.verify.outputs.tarball }}
+          INTEGRITY: ${{ needs.verify.outputs.integrity }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
+        run: |
+          state=$(node scripts/release-check.mjs state "cli-ping@$VERSION" "$INTEGRITY")
+          case "$state" in
+            same) echo "cli-ping@$VERSION is already published with this tarball; nothing to do." ;;
+            absent) npm publish "./dist/$TARBALL" --access public --tag "$DIST_TAG" ;;
+            *) echo "::error::cli-ping@$VERSION is already published with different contents"; exit 1 ;;
+          esac
 
   github-release:
-    needs: publish
+    needs: [verify, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -72,13 +135,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.verify.outputs.sha }}
           persist-credentials: false
-      - name: Extract release notes from CHANGELOG.md
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Release notes from CHANGELOG.md
         env:
           TAG: ${{ github.ref_name }}
-        run: node -e 'const v=process.env.TAG.slice(1); const t=require("fs").readFileSync("CHANGELOG.md","utf8"); const m=t.split(/^## /m).find(s=>s.startsWith("["+v+"]")); require("fs").writeFileSync("notes.md", m ? m.split("\n").slice(1).join("\n").trim()+"\n" : "See CHANGELOG.md\n")'
-      - name: Create GitHub release
+        run: node scripts/release-check.mjs notes "$TAG" notes.md
+      - name: Create the GitHub release (left as is if it already exists)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; nothing to do."
+            exit 0
+          fi
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag "${flags[@]}"
