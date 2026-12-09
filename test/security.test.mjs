@@ -152,11 +152,11 @@ test("concurrent sessions keep separate timers; a timer is claimed only once", a
     await ev("Start", "B", 50_000);
     assert.equal((await ev("Done", "A", 60_000)).sent, true, "A ran 60s");
     assert.equal((await ev("Done", "B", 55_000)).reason, "below_min_duration", "B ran 5s, not 55s");
-    // Out-of-order second Done for A: timer already claimed -> no duration, still sent once.
+    // Repeated Done for A (dedup off): the ended turn's start is kept, so it still has a duration (IR-06).
     await ev("Done", "A", 61_000);
     assert.equal(calls.length, 2);
     assert.match(calls[0].init.body, /after 1m 0s/);
-    assert.equal(calls[1].init.body, "Task finished");
+    assert.match(calls[1].init.body, /after 1m 1s/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

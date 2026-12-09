@@ -383,9 +383,11 @@ export function pruneState(stateDir, nowMs) {
     }
   }
   files.sort((a, b) => a.mtime - b.mtime);
+  // Running turns and in-flight sends are removed only once stale, never to cap the count.
+  const active = (f) => f.full.endsWith(".timer") || f.full.endsWith(".inflight");
   let removed = 0;
   files.forEach((f, i) => {
-    if (nowMs - f.mtime > STALE_STATE_MS || i < files.length - MAX_STATE_FILES) {
+    if (nowMs - f.mtime > STALE_STATE_MS || (i < files.length - MAX_STATE_FILES && !active(f))) {
       try {
         fs.unlinkSync(f.full);
         removed += 1;
@@ -397,49 +399,68 @@ export function pruneState(stateDir, nowMs) {
   return removed;
 }
 
-/** Atomically take ownership of the session timer; returns start ms or null. */
-function claimTimer(timerFile) {
-  const claimed = `${timerFile}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.claim`;
+function readMs(file) {
   try {
-    fs.renameSync(timerFile, claimed);
-  } catch {
-    return null;
-  }
-  try {
-    const v = Number(fs.readFileSync(claimed, "utf8").trim());
+    const v = Number(fs.readFileSync(file, "utf8").trim());
     return Number.isFinite(v) ? v : null;
   } catch {
     return null;
-  } finally {
-    try {
-      fs.unlinkSync(claimed);
-    } catch {
-      // Ignore.
-    }
   }
 }
 
-/** True when an identical event for the same session fired within the window. */
-function isDuplicate(stateDir, key, kind, nowMs, windowMs) {
-  if (windowMs <= 0) return false;
-  const marker = path.join(stateDir, `${key}.${kind}.sent`);
+/**
+ * Atomically end the running turn: the timer moves to `lastFile`, so a repeated
+ * completion of the same turn still knows when it started. Returns start ms or null.
+ */
+function claimTimer(timerFile, lastFile) {
+  try {
+    fs.renameSync(timerFile, lastFile);
+  } catch {
+    return null;
+  }
+  return readMs(lastFile);
+}
+
+// Upstream ids that tell one request or turn from another (any agent).
+const REQUEST_ID_KEYS = ["request_id", "tool_use_id", "permission_id", "approval_id", "call_id", "turn_id", "turn-id"];
+
+/**
+ * Identity of one notification: the same agent session, event kind, upstream
+ * request/turn ids, input details and turn start. Null (no dedup) without a
+ * session id, since unrelated sessions would otherwise share it.
+ */
+export function eventIdentity(ev, data, turnStart) {
+  if (!ev.sessionId) return null;
+  const d = isObj(data) ? data : {};
+  const parts = [ev.kind, turnStart ?? ""];
+  for (const k of REQUEST_ID_KEYS) parts.push(scalar(d[k]) ? String(d[k]) : "");
+  if (ev.kind === "input") {
+    for (const k of ["notification_type", "message", "title", "tool_name"]) parts.push(typeof d[k] === "string" ? d[k] : "");
+    parts.push(d.tool_input === undefined ? "" : JSON.stringify(d.tool_input));
+  }
+  return crypto.createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+}
+
+/** True when `marker` records a decision for this identity within the window. */
+function decidedRecently(marker, nowMs, windowMs) {
+  const at = readMs(marker);
+  return at !== null && nowMs >= at && nowMs - at < windowMs;
+}
+
+/** Exclusive in-flight claim; a claim older than `staleMs` is taken over. */
+function claimInflight(file, nowMs, staleMs) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      fs.writeFileSync(marker, String(nowMs), { flag: "wx", mode: 0o600 });
-      return false;
+      fs.writeFileSync(file, String(nowMs), { flag: "wx", mode: 0o600 });
+      return true;
     } catch (err) {
-      if (err.code !== "EEXIST") return false;
-      let last = 0;
+      if (err.code !== "EEXIST") return true; // state dir unusable: deliver rather than drop
+      const at = readMs(file);
+      if (at !== null && nowMs >= at && nowMs - at < staleMs) return false;
       try {
-        last = Number(fs.readFileSync(marker, "utf8")) || fs.statSync(marker).mtimeMs;
+        fs.unlinkSync(file);
       } catch {
-        continue;
-      }
-      if (nowMs - last < windowMs && nowMs >= last) return true;
-      try {
-        fs.unlinkSync(marker);
-      } catch {
-        // Another process replaced it.
+        // Another process took it over.
       }
     }
   }
@@ -527,6 +548,15 @@ class DeliveryError extends Error {
  * POST to ntfy with a total time budget and bounded retries (429, 5xx, network).
  * Redirects are refused so credentials are never replayed to another host.
  */
+/** Retry-After (RFC 9110 §10.2.3): delta-seconds or an HTTP-date; ms to wait, 0 for a past date, null if invalid. */
+export function parseRetryAfter(value, nowMs) {
+  const v = typeof value === "string" ? value.trim() : "";
+  if (/^\d+$/.test(v)) return Number(v) * 1000;
+  if (!/[A-Za-z]/.test(v)) return null;
+  const at = Date.parse(v);
+  return Number.isFinite(at) ? Math.max(0, at - nowMs) : null;
+}
+
 export async function sendNtfy({
   endpoint,
   title,
@@ -571,9 +601,8 @@ export async function sendNtfy({
     if (status === 401 || status === 403) throw new DeliveryError("auth", `HTTP ${status}: authentication rejected`, status);
     if (status >= 300 && status < 400) throw new DeliveryError("http", `HTTP ${status}: redirect refused`, status);
     lastErr = new DeliveryError(status === 429 ? "rate_limited" : "http", `HTTP ${status}`, status);
-    if (status !== 429 && status < 500) break;
-    const retryAfter = Number(res.headers?.get?.("retry-after"));
-    const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500;
+    if ((status !== 429 && status < 500) || attempt === retries) break;
+    const wait = parseRetryAfter(res.headers?.get?.("retry-after"), Date.now()) ?? 500;
     if (wait > deadline - Date.now() - 100) break;
     await sleep(wait);
   }
@@ -662,26 +691,40 @@ export async function notifyEvent({
   } catch {
     // Fall through: timers/dedup simply won't work.
   }
+  pruneState(stateDir, nowMs);
   const key = sessionKey(agentId, ev.sessionId);
   const timerFile = path.join(stateDir, `${key}.timer`);
+  const lastFile = path.join(stateDir, `${key}.last`);
   const agentPrefs = config.perAgent[agentId] || {};
 
   if (ev.kind === "start") {
     try {
       const keep = isObj(data) && data.preserve_existing && fs.existsSync(timerFile);
       if (!keep) writeFileAtomic(timerFile, String(nowMs));
-      pruneState(stateDir, nowMs);
     } catch {
       // Timer is optional.
     }
     return { sent: false, skipped: false, reason: "timer_started", key };
   }
 
+  // Completion ends the turn; a repeated completion or a late input uses the ended turn's start.
+  let turnStart;
+  if (ev.kind === "done" || ev.kind === "error") turnStart = claimTimer(timerFile, lastFile) ?? readMs(lastFile);
+  else turnStart = readMs(timerFile) ?? readMs(lastFile);
   let durationMs;
-  if (ev.kind === "done" || ev.kind === "error") {
-    const startMs = claimTimer(timerFile);
-    if (startMs !== null && nowMs >= startMs) durationMs = nowMs - startMs;
-  }
+  if (ev.kind !== "input" && turnStart !== null && nowMs >= turnStart) durationMs = nowMs - turnStart;
+
+  const dedupMs = config.dedupSeconds * 1000;
+  const id = dedupMs > 0 ? eventIdentity(ev, data, turnStart) : null;
+  const sentFile = id && path.join(stateDir, `${key}.${id}.sent`);
+  const inflightFile = id && path.join(stateDir, `${key}.${id}.inflight`);
+  const decide = () => {
+    try {
+      if (sentFile) writeFileAtomic(sentFile, String(nowMs));
+    } catch {
+      // Dedup is best effort.
+    }
+  };
 
   const finish = (result) => {
     if (config.history.enabled) {
@@ -698,14 +741,16 @@ export async function notifyEvent({
   const eventEnabled = agentPrefs.events?.[ev.kind] ?? config.events[ev.kind];
   if (!eventEnabled) return finish(done({ reason: "event_disabled" }));
 
+  if (sentFile && decidedRecently(sentFile, nowMs, dedupMs)) return finish(done({ reason: "duplicate" }));
   const minSeconds = agentPrefs.minSeconds ?? config.minSeconds;
   if (ev.kind === "done" && minSeconds > 0 && durationMs !== undefined && durationMs < minSeconds * 1000) {
+    decide(); // a repeat of this completion stays filtered
     return finish(done({ reason: "below_min_duration" }));
   }
   if (isQuietTime(now, config.quietHours) && !(ev.kind === "input" && config.quietHours.allowUrgent)) {
     return finish(done({ reason: "quiet_hours" }));
   }
-  if (isDuplicate(stateDir, key, ev.kind, nowMs, config.dedupSeconds * 1000)) {
+  if (inflightFile && !claimInflight(inflightFile, nowMs, config.timeoutMs + 5000)) {
     return finish(done({ reason: "duplicate" }));
   }
 
@@ -723,6 +768,7 @@ export async function notifyEvent({
       fetchImpl,
       ...(sleep ? { sleep } : {}),
     });
+    decide();
     recordStatus(stateDir, { lastSuccess: new Date(nowMs).toISOString(), lastSuccessAgent: agentId });
     return finish({ sent: true, skipped: false, title, body, attempts: res.attempts });
   } catch (err) {
@@ -736,6 +782,8 @@ export async function notifyEvent({
       },
     });
     return finish({ sent: false, skipped: false, reason: "delivery_failed", category: err?.category || "unknown" });
+  } finally {
+    if (inflightFile) fs.rmSync(inflightFile, { force: true }); // a failed send can be retried
   }
 }
 
