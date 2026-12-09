@@ -7,7 +7,7 @@ import { findBinaryOnPath } from "./adapters/shared.mjs";
 // Pinned to a release tag plus the multi-arch index digest published on Docker
 // Hub (checked 2026-12-07). Update both together; Dependabot cannot see this.
 export const NTFY_IMAGE =
-  "binwiederhier/ntfy:v2.38.3@sha256:874299b207a9815e7a0cf551b3a094241db7604fa2d274bbd86f569154b6ea51";
+  "binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559";
 export const DEFAULT_NTFY_PORT = 8085;
 export const DEFAULT_CONTAINER_NAME = "cli-ping-ntfy";
 export const MANAGED_LABEL = "dev.cli-ping.managed";
