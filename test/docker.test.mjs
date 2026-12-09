@@ -5,15 +5,19 @@ import {
   DEFAULT_NTFY_PORT,
   MANAGED_LABEL,
   NTFY_IMAGE,
+  OWNER_LABEL,
   buildRunArgs,
+  dockerEnv,
   getDaemonStartHint,
   getDockerInstallPlan,
   inspectContainer,
   installDocker,
   isDockerDaemonRunning,
   isDockerInstalled,
+  isLocalDockerHost,
   isPortFree,
   pullAndStartNtfyContainer,
+  resolveDockerEndpoint,
   tryStartDockerDaemon,
   validateContainerName,
   validatePort,
@@ -131,37 +135,156 @@ test("inspectContainer distinguishes missing, managed and foreign containers", (
   );
 });
 
-test("pullAndStartNtfyContainer never removes a container cli-ping did not create", () => {
-  const { calls, impl } = fakeDocker({ labels: { "com.example": "theirs" } });
-  assert.throws(() => pullAndStartNtfyContainer({ baseUrl: "http://x:8085", spawnSyncImpl: impl }), /not created by cli-ping/);
-  assert.ok(!calls.some((c) => c[1] === "rm" || c[1] === "run" || c[1] === "pull"));
+/**
+ * Stateful fake Docker engine: containers (by name and id) and volumes.
+ * `fail` makes one verb fail; `health` decides the health check.
+ */
+function engine({ containers = [], volumes = {}, fail = {} } = {}) {
+  const state = { containers: containers.map((c, i) => ({ id: `old${i}`, running: true, labels: {}, ...c })), volumes: { ...volumes }, calls: [], envs: [] };
+  let seq = 0;
+  const find = (ref) => state.containers.find((c) => c.name === ref || c.id === ref);
+  const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
+  const err = (stderr) => ({ status: 1, stdout: "", stderr });
+  const impl = (cmd, args, opts = {}) => {
+    const verb = args[0] === "volume" ? `volume ${args[1]}` : args[0];
+    state.calls.push(verb);
+    state.envs.push(opts.env);
+    if (fail[verb]) return err(fail[verb]);
+    const last = args[args.length - 1];
+    switch (verb) {
+      case "inspect": {
+        const c = find(last);
+        return c ? ok(`${JSON.stringify(c.labels)}\n${c.id}\n${c.running}\n/${c.name}\n`) : err(`Error: No such object: ${last}`);
+      }
+      case "volume inspect":
+        return last in state.volumes ? ok(`${JSON.stringify(state.volumes[last])}\n`) : err(`Error response from daemon: get ${last}: no such volume`);
+      case "volume create":
+        state.volumes[last] = { [MANAGED_LABEL]: "true" };
+        return ok(last);
+      case "pull":
+        return ok();
+      case "stop":
+        find(last).running = false;
+        return ok();
+      case "start":
+        find(last).running = true;
+        return ok();
+      case "rename":
+        find(args[1]).name = args[2];
+        return ok();
+      case "rm":
+        state.containers = state.containers.filter((c) => c !== find(last));
+        return ok();
+      case "run": {
+        const name = args[args.indexOf("--name") + 1];
+        if (find(name)) return err(`Conflict. The container name "/${name}" is already in use`);
+        const labels = {};
+        args.forEach((a, i) => args[i - 1] === "--label" && (labels[a.split("=")[0]] = a.split("=").slice(1).join("=")));
+        state.containers.push({ id: `new${++seq}`, name, labels, running: true });
+        return ok(`new${seq}\n`);
+      }
+      default:
+        return ok();
+    }
+  };
+  return { state, impl, names: () => state.containers.map((c) => `${c.name}:${c.running ? "up" : "down"}`).sort() };
+}
+
+const ours = (extra = {}) => ({ name: "cli-ping-ntfy", labels: { [MANAGED_LABEL]: "true", ...extra } });
+const start = (e, opts = {}) =>
+  pullAndStartNtfyContainer({ port: 9000, baseUrl: "http://10.0.0.5:9000", spawnSyncImpl: e.impl, healthImpl: async () => true, nowMs: 7, ...opts });
+
+test("IR-09: never touches a container or volume cli-ping did not create", async () => {
+  const foreign = engine({ containers: [{ name: "cli-ping-ntfy", labels: { "com.example": "theirs" } }] });
+  await assert.rejects(start(foreign), /not created by cli-ping/);
+  assert.deepEqual(foreign.state.calls, ["inspect"]);
+  const vol = engine({ volumes: { "cli-ping-ntfy-cache": {} } });
+  await assert.rejects(start(vol), /volume named 'cli-ping-ntfy-cache'/);
+  assert.ok(!vol.state.calls.includes("run"));
+  const other = engine({ containers: [ours({ [OWNER_LABEL]: "aaaa" })] });
+  await assert.rejects(start(other, { owner: "bbbb" }), /another cli-ping installation/);
+  assert.deepEqual(other.names(), ["cli-ping-ntfy:up"]);
 });
 
-test("pullAndStartNtfyContainer replaces only its own labelled container and keeps volumes", () => {
-  const { calls, impl } = fakeDocker({ labels: { [MANAGED_LABEL]: "true" } });
-  const res = pullAndStartNtfyContainer({ port: 9000, baseUrl: "http://10.0.0.5:9000", spawnSyncImpl: impl });
-  const verbs = calls.map((c) => c[1]);
-  assert.deepEqual(verbs, ["inspect", "pull", "rm", "run"]);
-  assert.deepEqual(calls[2], ["docker", "rm", "-f", "cli-ping-ntfy"], "no -v: named volumes survive");
+test("IR-09: replacement is staged: the old container is removed by id only after the new one is healthy", async () => {
+  const e = engine({ containers: [ours()], volumes: { "cli-ping-ntfy-cache": {} } }); // pre-2.0 volume without a label
+  const res = await start(e, { owner: "me" });
+  assert.deepEqual(e.state.calls, ["inspect", "volume inspect", "pull", "stop", "rename", "run", "inspect", "rm"]);
+  assert.equal(e.state.calls.indexOf("rm") > e.state.calls.indexOf("run"), true);
+  assert.deepEqual(e.names(), ["cli-ping-ntfy:up"]);
+  assert.equal(e.state.containers[0].id, "new1");
+  assert.equal(e.state.containers[0].labels[OWNER_LABEL], "me");
   assert.equal(res.replaced, true);
-  assert.equal(res.containerId, "abc123");
-
-  const fresh = fakeDocker();
-  pullAndStartNtfyContainer({ baseUrl: "http://x:8085", spawnSyncImpl: fresh.impl });
-  assert.deepEqual(fresh.calls.map((c) => c[1]), ["inspect", "pull", "run"]);
+  assert.deepEqual(Object.keys(e.state.volumes), ["cli-ping-ntfy-cache"], "volumes are kept");
 });
 
-test("pullAndStartNtfyContainer surfaces docker errors", () => {
-  assert.throws(
-    () => pullAndStartNtfyContainer({ baseUrl: "http://x:8085", spawnSyncImpl: fakeDocker({ runStatus: 125, runStderr: "port is already allocated" }).impl }),
-    /port is already allocated/
-  );
-  assert.throws(() => pullAndStartNtfyContainer({ baseUrl: "http://x", spawnSyncImpl: fakeDocker({ pullStatus: 1 }).impl }), /Failed to pull/);
-  assert.throws(
-    () => pullAndStartNtfyContainer({ baseUrl: "http://x", spawnSyncImpl: fakeDocker({ labels: { [MANAGED_LABEL]: "true" }, rmStatus: 1 }).impl }),
-    /Failed to replace/
-  );
-  assert.throws(() => pullAndStartNtfyContainer({ containerName: "bad name", spawnSyncImpl: () => assert.fail() }), /Invalid container name/);
+test("IR-09: a failed pull, run or health check leaves the previous container running", async () => {
+  const pull = engine({ containers: [ours()] });
+  await assert.rejects(start(pull, { spawnSyncImpl: (c, a, o) => (a[0] === "pull" ? { status: 1 } : pull.impl(c, a, o)) }), /Failed to pull/);
+  assert.deepEqual(pull.names(), ["cli-ping-ntfy:up"]);
+  assert.ok(!pull.state.calls.includes("stop"));
+
+  const run = engine({ containers: [ours()], fail: { run: "port is already allocated" } });
+  await assert.rejects(start(run), /port is already allocated\. The previous container was restored/);
+  assert.deepEqual(run.names(), ["cli-ping-ntfy:up"]);
+  assert.equal(run.state.containers[0].id, "old0");
+
+  const sick = engine({ containers: [ours()] });
+  await assert.rejects(start(sick, { healthImpl: async () => false }), /did not answer.*restored/);
+  assert.deepEqual(sick.names(), ["cli-ping-ntfy:up"]);
+  assert.equal(sick.state.containers[0].id, "old0", "the unhealthy new container was removed");
+
+  const stopped = engine({ containers: [{ ...ours(), running: false }] });
+  await assert.rejects(start(stopped, { healthImpl: async () => false }), /restored/);
+  assert.deepEqual(stopped.names(), ["cli-ping-ntfy:down"], "a stopped container is restored stopped");
+});
+
+test("IR-09: an identical running container is reused; a changed port replaces it", async () => {
+  const first = engine();
+  await start(first);
+  const created = first.state.containers[0];
+  const again = engine({ containers: [{ ...created, id: "old0" }], volumes: first.state.volumes });
+  const res = await start(again);
+  assert.equal(res.reused, true);
+  assert.deepEqual(again.state.calls, ["inspect"]);
+  const stoppedSame = engine({ containers: [{ ...created, id: "old0", running: false }], volumes: first.state.volumes });
+  assert.equal((await start(stoppedSame)).reused, true);
+  assert.deepEqual(stoppedSame.names(), ["cli-ping-ntfy:up"]);
+  const moved = engine({ containers: [{ ...created, id: "old0" }], volumes: first.state.volumes });
+  assert.equal((await start(moved, { port: 9100, baseUrl: "http://10.0.0.5:9100" })).replaced, true);
+});
+
+test("IR-09: the parked container is not removed if it changed identity before cleanup", async () => {
+  const e = engine({ containers: [ours()] });
+  const spawnSyncImpl = (c, a, o) => {
+    const r = e.impl(c, a, o);
+    if (a[0] === "run") e.state.containers.find((x) => x.id === "old0").labels = { "com.example": "someone else" };
+    return r;
+  };
+  await start(e, { spawnSyncImpl });
+  assert.ok(!e.state.calls.includes("rm"));
+  assert.ok(e.state.containers.some((x) => x.id === "old0"));
+});
+
+test("IR-10: only socket, named-pipe or loopback engines count as local", () => {
+  for (const h of ["unix:///var/run/docker.sock", "npipe:////./pipe/dockerDesktopLinuxEngine", "tcp://127.0.0.1:2375", "tcp://localhost:2376", "tcp://[::1]:2375"]) assert.equal(isLocalDockerHost(h), true, h);
+  for (const h of ["tcp://10.1.2.3:2375", "ssh://me@build-box", "tcp://127.0.0.1.evil.com:2375", "tcp://localhost@evil:1", "", undefined, "unix://"]) assert.equal(isLocalDockerHost(h), false, String(h));
+});
+
+test("IR-10: the engine is identified once and every command is pinned to it", async () => {
+  const ctx = (stdout, status = 0) => () => ({ status, stdout, stderr: status ? "context not found" : "" });
+  assert.deepEqual(resolveDockerEndpoint({ spawnSyncImpl: ctx("desktop-linux|npipe:////./pipe/dockerDesktopLinuxEngine\n") }), {
+    context: "desktop-linux",
+    host: "npipe:////./pipe/dockerDesktopLinuxEngine",
+    local: true,
+  });
+  assert.equal(resolveDockerEndpoint({ spawnSyncImpl: ctx("remote|ssh://me@box\n") }).local, false);
+  assert.throws(() => resolveDockerEndpoint({ spawnSyncImpl: ctx("", 1) }), /Could not identify the Docker engine/);
+  const env = dockerEnv("unix:///var/run/docker.sock", { DOCKER_CONTEXT: "remote", PATH: "p" });
+  assert.deepEqual(env, { DOCKER_HOST: "unix:///var/run/docker.sock", PATH: "p" });
+  const e = engine({ containers: [ours()] });
+  await start(e, { env });
+  assert.ok(e.state.envs.every((x) => x === env), "inspect, pull, stop, rename, run and rm all use the pinned endpoint");
 });
 
 test("isPortFree detects a port that is already bound", async () => {

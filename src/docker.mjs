@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import { spawn, spawnSync } from "node:child_process";
@@ -10,6 +11,8 @@ export const NTFY_IMAGE =
 export const DEFAULT_NTFY_PORT = 8085;
 export const DEFAULT_CONTAINER_NAME = "cli-ping-ntfy";
 export const MANAGED_LABEL = "dev.cli-ping.managed";
+export const OWNER_LABEL = "dev.cli-ping.owner";
+export const CONFIG_LABEL = "dev.cli-ping.config";
 export const CACHE_VOLUME = "cli-ping-ntfy-cache";
 export const AUTH_VOLUME = "cli-ping-ntfy-auth";
 
@@ -41,8 +44,8 @@ export function isDockerInstalled({ spawnSyncImpl = spawnSync, findBinaryImpl = 
 }
 
 /** Check whether the Docker daemon is currently reachable. */
-export function isDockerDaemonRunning({ spawnSyncImpl = spawnSync } = {}) {
-  const res = spawnSyncImpl("docker", ["info"], { stdio: "ignore", encoding: "utf8" });
+export function isDockerDaemonRunning({ spawnSyncImpl = spawnSync, env } = {}) {
+  const res = spawnSyncImpl("docker", ["info"], { stdio: "ignore", encoding: "utf8", ...(env ? { env } : {}) });
   return res.status === 0;
 }
 
@@ -110,23 +113,62 @@ export function tryStartDockerDaemon(
   return false;
 }
 
-/** Inspect a container by name: { exists, managed, labels }. */
-export function inspectContainer(name, { spawnSyncImpl = spawnSync } = {}) {
-  const res = spawnSyncImpl("docker", ["inspect", "--type", "container", "--format", "{{json .Config.Labels}}", name], {
+/** Inspect a container by name or id: { exists, managed, labels, id, running, name }. */
+export function inspectContainer(name, { spawnSyncImpl = spawnSync, env } = {}) {
+  const res = spawnSyncImpl("docker", ["inspect", "--type", "container", "--format", "{{json .Config.Labels}}\n{{.Id}}\n{{.State.Running}}\n{{.Name}}", name], {
     encoding: "utf8",
+    ...(env ? { env } : {}),
   });
   if (res.status !== 0) {
     const err = `${res.stderr || ""}${res.stdout || ""}`;
     if (/no such (object|container)/i.test(err)) return { exists: false, managed: false, labels: {} };
     throw new Error(`docker inspect failed: ${err.trim() || `exit ${res.status}`}`);
   }
+  const [labelLine, id = "", running = "", cname = ""] = (res.stdout || "").trim().split("\n");
   let labels = {};
   try {
-    labels = JSON.parse((res.stdout || "").trim() || "{}") || {};
+    labels = JSON.parse(labelLine || "{}") || {};
   } catch {
     labels = {};
   }
-  return { exists: true, managed: labels[MANAGED_LABEL] === "true", labels };
+  return { exists: true, managed: labels[MANAGED_LABEL] === "true", labels, id: id.trim(), running: running.trim() === "true", name: cname.trim().replace(/^\//, "") };
+}
+
+/**
+ * The Docker engine the CLI would talk to right now: its context name and
+ * endpoint (DOCKER_HOST, if set, selects the default context with that host).
+ */
+export function resolveDockerEndpoint({ spawnSyncImpl = spawnSync } = {}) {
+  const res = spawnSyncImpl("docker", ["context", "inspect", "--format", "{{.Name}}|{{.Endpoints.docker.Host}}"], { encoding: "utf8" });
+  const out = (res.stdout || "").trim();
+  if (res.status !== 0 || !out.includes("|")) {
+    throw new Error(`Could not identify the Docker engine (docker context inspect: ${(res.stderr || "").trim() || `exit ${res.status}`}).`);
+  }
+  const [context, host] = out.split("|");
+  return { context, host, local: isLocalDockerHost(host) };
+}
+
+/** A socket, named pipe or loopback TCP endpoint on this computer. */
+export function isLocalDockerHost(host) {
+  if (/^(unix|npipe):\/\/./.test(host || "")) return true;
+  const m = /^tcp:\/\/(\[[^\]]+\]|[^:/[\]]+)(?::\d+)?\/?$/i.exec(host || "");
+  return !!m && ["127.0.0.1", "localhost", "[::1]"].includes(m[1].toLowerCase());
+}
+
+/**
+ * Environment that pins every docker command to one endpoint, so a context
+ * switch mid-setup cannot redirect them. shortcut: drops a context's stored TLS
+ * settings, harmless for the local socket/pipe endpoints cli-ping accepts.
+ */
+export function dockerEnv(host, env = process.env) {
+  const out = { ...env, DOCKER_HOST: host };
+  delete out.DOCKER_CONTEXT;
+  return out;
+}
+
+/** Owner label value: which cli-ping installation created a container. */
+export function dockerOwner(dir) {
+  return crypto.createHash("sha256").update(String(dir)).digest("hex").slice(0, 16);
 }
 
 /** Resolve true when nothing is listening on host:port. */
@@ -147,6 +189,7 @@ export function buildRunArgs({
   image = NTFY_IMAGE,
   upstream = false,
   auth = false,
+  owner = "",
 } = {}) {
   const args = [
     "run",
@@ -155,6 +198,7 @@ export function buildRunArgs({
     containerName,
     "--label",
     `${MANAGED_LABEL}=true`,
+    ...(owner ? ["--label", `${OWNER_LABEL}=${owner}`] : []),
     "--restart",
     "unless-stopped",
     "-p",
@@ -182,41 +226,106 @@ export function buildRunArgs({
 }
 
 /**
- * Pull the pinned image and (re)create the cli-ping container. An existing
- * container with the same name is replaced only if it carries the cli-ping
- * label; named volumes are never removed.
+ * Pull the pinned image and start the cli-ping container, replacing an older
+ * cli-ping container in stages: the old one is stopped and renamed, the new
+ * one must start and answer its health check, and only then is the old one
+ * (verified again by id) removed. Any failure restores the old container.
+ * A container that already runs this exact configuration is reused. Foreign
+ * containers and volumes, and containers of another cli-ping installation,
+ * are never touched. Named volumes are never removed.
  */
-export function pullAndStartNtfyContainer(options = {}) {
-  const { containerName = DEFAULT_CONTAINER_NAME, image = NTFY_IMAGE, spawnSyncImpl = spawnSync } = options;
+export async function pullAndStartNtfyContainer(options = {}) {
+  const {
+    containerName = DEFAULT_CONTAINER_NAME,
+    image = NTFY_IMAGE,
+    port = DEFAULT_NTFY_PORT,
+    owner = "",
+    env,
+    spawnSyncImpl = spawnSync,
+    healthImpl = waitForNtfyHealth,
+    nowMs = Date.now(),
+  } = options;
   if (!validateContainerName(containerName)) throw new Error(`Invalid container name: ${containerName}`);
+  const docker = (args, extra = {}) => spawnSyncImpl("docker", args, { encoding: "utf8", ...(env ? { env } : {}), ...extra });
+  const inspect = (ref) => inspectContainer(ref, { spawnSyncImpl, env });
+  const detail = (r) => (r.stderr || r.stdout || "").trim();
 
-  const existing = inspectContainer(containerName, { spawnSyncImpl });
+  const existing = inspect(containerName);
   if (existing.exists && !existing.managed) {
     throw new Error(
       `A container named '${containerName}' already exists and was not created by cli-ping. It was left untouched. Remove or rename it yourself, or choose another container name.`
     );
   }
+  const theirs = existing.labels?.[OWNER_LABEL];
+  if (existing.exists && owner && theirs && theirs !== owner) {
+    throw new Error(`The container '${containerName}' belongs to another cli-ping installation on this Docker engine. It was left untouched.`);
+  }
 
-  const pullRes = spawnSyncImpl("docker", ["pull", image], { stdio: "inherit" });
-  if (pullRes.status !== 0) throw new Error(`Failed to pull Docker image ${image}`);
+  const runArgs = buildRunArgs({ ...options, containerName, image, port, owner });
+  const configHash = crypto.createHash("sha256").update(runArgs.join("\0")).digest("hex").slice(0, 16);
+  const healthUrl = `http://127.0.0.1:${port}`;
+  const result = { containerName, port, baseUrl: options.baseUrl, replaced: false, reused: false, containerId: existing.id || "" };
+
+  if (existing.exists && existing.labels[CONFIG_LABEL] === configHash) {
+    if (!existing.running && docker(["start", existing.id]).status !== 0) throw new Error(`Failed to start the existing container ${containerName}.`);
+    if (!(await healthImpl(healthUrl))) throw new Error(`The existing container ${containerName} did not answer on ${healthUrl}/v1/health; check 'docker logs ${containerName}'.`);
+    return { ...result, reused: true };
+  }
+
+  for (const volume of options.auth ? [CACHE_VOLUME, AUTH_VOLUME] : [CACHE_VOLUME]) {
+    const v = docker(["volume", "inspect", "--format", "{{json .Labels}}", volume]);
+    if (v.status !== 0) {
+      if (!/no such volume/i.test(detail(v))) throw new Error(`docker volume inspect failed: ${detail(v) || `exit ${v.status}`}`);
+      const created = docker(["volume", "create", "--label", `${MANAGED_LABEL}=true`, volume]);
+      if (created.status !== 0) throw new Error(`Failed to create volume ${volume}: ${detail(created)}`);
+      continue;
+    }
+    let labels = {};
+    try {
+      labels = JSON.parse((v.stdout || "").trim() || "{}") || {};
+    } catch {
+      labels = {};
+    }
+    // Volumes from cli-ping before 2.0 carry no label; they are ours only if our container already uses them.
+    if (labels[MANAGED_LABEL] !== "true" && !existing.exists) {
+      throw new Error(`A Docker volume named '${volume}' already exists and was not created by cli-ping. It was left untouched; remove or rename it yourself.`);
+    }
+  }
+
+  const pull = docker(["pull", image], { stdio: "inherit" });
+  if (pull.status !== 0) throw new Error(`Failed to pull Docker image ${image}`);
+
+  const parked = `${containerName}-previous-${nowMs}`;
+  if (existing.exists) {
+    if (existing.running && docker(["stop", existing.id]).status !== 0) throw new Error(`Failed to stop the existing container ${containerName}; nothing was changed.`);
+    const ren = docker(["rename", existing.id, parked]);
+    if (ren.status !== 0) {
+      if (existing.running) docker(["start", existing.id]);
+      throw new Error(`Failed to replace cli-ping container ${containerName}: ${detail(ren)}`);
+    }
+  }
+
+  const restore = (why) => {
+    const created = inspect(containerName);
+    if (created.exists && created.managed && created.labels[CONFIG_LABEL] === configHash) docker(["rm", "-f", created.id]);
+    let note = "";
+    if (existing.exists) {
+      const back = docker(["rename", existing.id, containerName]).status === 0 && (!existing.running || docker(["start", existing.id]).status === 0);
+      note = back ? " The previous container was restored." : ` Restoring the previous container failed; it is kept as '${parked}'.`;
+    }
+    return new Error(`${why}${note}`);
+  };
+
+  const run = docker([...runArgs.slice(0, -2), "--label", `${CONFIG_LABEL}=${configHash}`, ...runArgs.slice(-2)]);
+  if (run.status !== 0) throw restore(`Failed to start Docker container ${containerName}${detail(run) ? `: ${detail(run)}` : ""}.`);
+  if (!(await healthImpl(healthUrl))) throw restore(`The new container did not answer on ${healthUrl}/v1/health; check 'docker logs ${containerName}'.`);
 
   if (existing.exists) {
-    const rm = spawnSyncImpl("docker", ["rm", "-f", containerName], { encoding: "utf8" });
-    if (rm.status !== 0) throw new Error(`Failed to replace cli-ping container ${containerName}: ${(rm.stderr || "").trim()}`);
+    // Verify immediately before removal that the parked container is still ours.
+    const old = inspect(existing.id);
+    if (old.exists && old.managed && old.name === parked) docker(["rm", existing.id]);
   }
-
-  const runRes = spawnSyncImpl("docker", buildRunArgs({ ...options, containerName, image }), { encoding: "utf8" });
-  if (runRes.status !== 0) {
-    const detail = (runRes.stderr || runRes.stdout || "").trim();
-    throw new Error(`Failed to start Docker container ${containerName}${detail ? `: ${detail}` : ""}`);
-  }
-  return {
-    containerName,
-    port: options.port ?? DEFAULT_NTFY_PORT,
-    baseUrl: options.baseUrl,
-    replaced: existing.exists,
-    containerId: (runRes.stdout || "").trim(),
-  };
+  return { ...result, replaced: existing.exists, containerId: (run.stdout || "").trim() };
 }
 
 /** Wait briefly for the local ntfy HTTP endpoint to respond. */

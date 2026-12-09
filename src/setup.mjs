@@ -19,6 +19,8 @@ import {
   DEFAULT_CONTAINER_NAME,
   DEFAULT_NTFY_PORT,
   buildRunArgs,
+  dockerEnv,
+  dockerOwner,
   getDaemonStartHint,
   getDockerInstallPlan,
   inspectContainer,
@@ -27,13 +29,14 @@ import {
   isDockerInstalled,
   isPortFree,
   pullAndStartNtfyContainer,
+  resolveDockerEndpoint,
   tryStartDockerDaemon,
   validatePort,
   waitForNtfyHealth,
 } from "./docker.mjs";
 import { c, multiSelect, promptConfirm, promptLine } from "./ui.mjs";
 
-const DOCKER = { isDockerInstalled, getDockerInstallPlan, installDocker, isDockerDaemonRunning, tryStartDockerDaemon, getDaemonStartHint, inspectContainer, isPortFree, pullAndStartNtfyContainer, waitForNtfyHealth };
+const DOCKER = { isDockerInstalled, getDockerInstallPlan, installDocker, isDockerDaemonRunning, tryStartDockerDaemon, getDaemonStartHint, inspectContainer, isPortFree, pullAndStartNtfyContainer, resolveDockerEndpoint, waitForNtfyHealth };
 const IO = { promptLine, promptConfirm };
 
 const LINE = "======================================================================";
@@ -92,7 +95,7 @@ export function applySetup(home, plans) {
   }
 }
 
-export async function chooseDockerServer({ detectedIp, dryRun, deps = DOCKER, io = IO, platform = process.platform, pollMs = 2000 }) {
+export async function chooseDockerServer({ detectedIp, dryRun, deps = DOCKER, io = IO, platform = process.platform, pollMs = 2000, owner = "" }) {
   console.log("");
   console.log(c.bold("  Local Docker ntfy server"));
   if (!deps.isDockerInstalled()) {
@@ -110,7 +113,17 @@ export async function chooseDockerServer({ detectedIp, dryRun, deps = DOCKER, io
     console.log(c.green("  [OK] Docker installed."));
   }
 
-  if (!dryRun && !deps.isDockerDaemonRunning()) {
+  // Identify the engine once and pin every later command to it (IR-10).
+  const engine = deps.resolveDockerEndpoint();
+  if (!engine.local) {
+    throw new Error(
+      `The Docker context '${engine.context}' points to ${engine.host}, which is not this computer. The local server option only manages a Docker engine on this computer: switch with 'docker context use default' (or unset DOCKER_HOST), or choose an existing ntfy URL.`
+    );
+  }
+  console.log(c.dim(`  Docker engine: ${engine.context} (${engine.host})`));
+  const env = dockerEnv(engine.host);
+
+  if (!dryRun && !deps.isDockerDaemonRunning({ env })) {
     console.log(c.yellow("  [!] The Docker engine is not running."));
     const launch = platform !== "linux" && (await io.promptConfirm("  Launch Docker Desktop now?", true));
     if (launch) deps.tryStartDockerDaemon(platform, { consent: true });
@@ -118,11 +131,11 @@ export async function chooseDockerServer({ detectedIp, dryRun, deps = DOCKER, io
     let ready = false;
     for (let i = 0; i < 30 && !ready; i += 1) {
       await new Promise((r) => setTimeout(r, pollMs));
-      ready = deps.isDockerDaemonRunning();
+      ready = deps.isDockerDaemonRunning({ env });
     }
     if (!ready) {
       await io.promptLine("  Press Enter once Docker is running", "");
-      if (!deps.isDockerDaemonRunning()) throw new Error(`Docker engine is still not reachable. ${deps.getDaemonStartHint(platform)}`);
+      if (!deps.isDockerDaemonRunning({ env })) throw new Error(`Docker engine is still not reachable. ${deps.getDaemonStartHint(platform)}`);
     }
   }
 
@@ -161,7 +174,7 @@ export async function chooseDockerServer({ detectedIp, dryRun, deps = DOCKER, io
     return { serverUrl: baseUrl, docker: opts };
   }
 
-  const existing = deps.inspectContainer(containerName);
+  const existing = deps.inspectContainer(containerName, { env });
   if (existing.exists && !existing.managed) {
     throw new Error(`A container named '${containerName}' exists and was not created by cli-ping; it was left untouched.`);
   }
@@ -172,9 +185,8 @@ export async function chooseDockerServer({ detectedIp, dryRun, deps = DOCKER, io
     throw new Error("Cancelled: existing container kept.");
   }
   console.log(c.cyan(`  [*] Pulling the pinned ntfy image and starting '${containerName}'...`));
-  deps.pullAndStartNtfyContainer(opts);
-  const healthy = await deps.waitForNtfyHealth(baseUrl);
-  console.log(healthy ? c.green(`  [OK] ntfy is answering on ${baseUrl}`) : c.yellow(`  [!] ntfy did not answer on ${baseUrl}/v1/health yet; check 'docker logs ${containerName}'.`));
+  const started = await deps.pullAndStartNtfyContainer({ ...opts, env, owner, healthImpl: deps.waitForNtfyHealth });
+  console.log(c.green(`  [OK] ntfy is answering on port ${port}${started.reused ? " (existing container reused)" : ""}.`));
   if (auth) {
     console.log("");
     console.log(c.yellow("  Access control is on. Create a user and a token, then paste the token below:"));
@@ -250,7 +262,7 @@ export async function runSetup(home, { yes = false, dryRun = false, flags = {} }
       console.log("    [2] Use an existing ntfy server URL");
       const sub = await promptLine("  Enter choice [1 or 2]", "2");
       if (sub === "1") {
-        ({ serverUrl, docker } = await chooseDockerServer({ detectedIp, dryRun }));
+        ({ serverUrl, docker } = await chooseDockerServer({ detectedIp, dryRun, owner: dockerOwner(configDir(home)) }));
       } else {
         const fallback = serverUrl !== PUBLIC_NTFY_URL ? serverUrl : `http://${detectedIp || "192.168.1.100"}:${DEFAULT_NTFY_PORT}`;
         const direct = /^https?:\/\//i.test(sub) ? normalizeServerUrl(sub) : null;
