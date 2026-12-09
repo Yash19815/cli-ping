@@ -48,6 +48,7 @@ export function detectAdapters(homeDir, envPath = process.env.PATH || "") {
       detectedVia: detail.via,
       configured,
       targetPath: adapter.targetPath(home),
+      configDir: adapter.configDirInfo(home),
     };
   });
 }

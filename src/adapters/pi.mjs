@@ -51,6 +51,7 @@ export default function cliPingExtension(pi) {
 export default defineAdapter({
   id: "pi",
   name: "Pi Coding Agent",
+  configDirEnv: "PI_CODING_AGENT_DIR",
   configDisplay: "~/.pi/agent/extensions/cli-ping.js (or $PI_CODING_AGENT_DIR/extensions)",
   reloadHint: "Restart your active `pi` session",
   binaries: ["pi"],

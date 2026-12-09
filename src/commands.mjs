@@ -219,6 +219,7 @@ export async function runDoctor(home, { offline = false, fetchImpl = globalThis.
 
   for (const item of detectAdapters(home)) {
     const name = item.adapter.name;
+    add("info", name, `Config directory: ${item.configDir.path} (${item.configDir.source})`);
     if (item.configured) {
       const text = readTextOrNull(item.targetPath) || "";
       const pointsHere = text.includes(runnerPath) || text.includes(runnerPath.replace(/\\/g, "\\\\")) || text.includes(runnerPath.replace(/\\/g, "/"));

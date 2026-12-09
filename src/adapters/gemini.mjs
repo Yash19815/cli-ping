@@ -23,6 +23,7 @@ export default defineAdapter({
   id: "gemini",
   name: "Gemini CLI",
   configDisplay: "~/.gemini/settings.json (or $GEMINI_CLI_HOME/.gemini)",
+  configDirEnv: "GEMINI_CLI_HOME",
   reloadHint: "Restart your active `gemini` session",
   binaries: ["gemini"],
   configDir,

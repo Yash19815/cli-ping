@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { CLI_ADAPTERS } from "../src/adapters/index.mjs";
+import { CLI_ADAPTERS, detectAdapters } from "../src/adapters/index.mjs";
 import { buildRunnerScript } from "../src/runner.mjs";
 
 const CLI = path.resolve("bin/cli-ping.mjs");
@@ -20,6 +20,14 @@ const RELOCATED = {
   opencode: ["XDG_CONFIG_HOME", (d) => path.join(d, "opencode", "plugins", "cli-ping.js")],
   pi: ["PI_CODING_AGENT_DIR", (d) => path.join(d, "extensions", "cli-ping.js")],
 };
+const RELOCATED_CONFIG_DIR = {
+  claude: (d) => d,
+  codex: (d) => d,
+  gemini: (d) => path.join(d, ".gemini"),
+  copilot: (d) => d,
+  opencode: (d) => path.join(d, "opencode"),
+  pi: (d) => d,
+};
 
 function withEnv(vars, fn) {
   const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
@@ -30,6 +38,28 @@ function withEnv(vars, fn) {
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
 }
+
+test("doctor adapter config details report defaults and every supported override", () => {
+  const home = path.resolve("/isolated/agent-home");
+  const cleared = Object.fromEntries(AGENT_DIR_VARS.map((name) => [name, ""]));
+  withEnv(cleared, () => {
+    const defaults = new Map(detectAdapters(home).map(({ adapter, configDir }) => [adapter.id, configDir]));
+    assert.deepEqual(defaults.get("claude"), { path: path.join(home, ".claude"), source: "default" });
+    assert.deepEqual(defaults.get("gemini"), { path: path.join(home, ".gemini"), source: "default" });
+    assert.deepEqual(defaults.get("opencode"), { path: path.join(home, ".config", "opencode"), source: "default" });
+
+    for (const [id, [envVar, expectedFile]] of Object.entries(RELOCATED)) {
+      const override = path.resolve("/custom", id);
+      const adapter = CLI_ADAPTERS.find((item) => item.id === id);
+      withEnv({ [envVar]: override }, () => {
+        assert.deepEqual(adapter.configDirInfo(home), {
+          path: RELOCATED_CONFIG_DIR[id](override),
+          source: `$${envVar}`,
+        }, `${id} reports its override`);
+      });
+    }
+  });
+});
 
 const filesUnder = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }) : []);
 

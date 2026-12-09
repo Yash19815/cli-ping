@@ -30,6 +30,7 @@ export default defineAdapter({
   id: "copilot",
   name: NAME,
   configDisplay: "~/.copilot/hooks/cli-ping.json (or $COPILOT_HOME/hooks)",
+  configDirEnv: "COPILOT_HOME",
   reloadHint: "Start a new `copilot` CLI session",
   binaries: ["copilot"],
   configDir,

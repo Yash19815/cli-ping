@@ -145,6 +145,7 @@ test(
       fs.mkdirSync(path.join(h, ".cli-ping", "state"));
       fs.writeFileSync(path.join(h, ".cli-ping", "state", "status.json"), JSON.stringify({ lastError: { at: "2026-01-02", agent: "claude", category: "timeout" } }));
       r = await runDoctor(h, { offline: true, print: true });
+      assert.ok(r.some((x) => x.area === "Claude Code" && /Config directory: .* \(default\)/.test(x.message)));
       assert.deepEqual(r.filter((x) => x.area === "runner").map((x) => x.level), ["ok"]);
       assert.ok(r.some((x) => x.area === "delivery" && x.level === "warn" && /timeout/.test(x.message)));
       assert.ok(r.some((x) => x.area === "server" && x.level === "info"));

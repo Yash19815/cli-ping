@@ -100,6 +100,7 @@ export default {
 export default defineAdapter({
   id: "opencode",
   name: "OpenCode",
+  configDirEnv: "XDG_CONFIG_HOME",
   configDisplay: "~/.config/opencode/plugins/cli-ping.js (or $XDG_CONFIG_HOME/opencode/plugins)",
   reloadHint: "Restart your active `opencode` session (requires OpenCode V2, or V1 1.18.29 or newer)",
   binaries: ["opencode"],
