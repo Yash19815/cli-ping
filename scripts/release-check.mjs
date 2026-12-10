@@ -37,8 +37,9 @@ export function releaseNotes(changelog, version) {
 
 /** Compare the registry's published integrity with the verified tarball's. */
 export function publishState(publishedIntegrity, integrity) {
-  if (!publishedIntegrity) return "absent";
-  return publishedIntegrity === integrity ? "same" : "different";
+  const published = Array.isArray(publishedIntegrity) ? publishedIntegrity[0] : publishedIntegrity; // npm 12 wraps it in an array
+  if (!published) return "absent";
+  return published === integrity ? "same" : "different";
 }
 
 /** All gates for one tag against package.json and CHANGELOG.md. */
@@ -76,7 +77,8 @@ function main([cmd, ...args]) {
       fs.writeFileSync(args[1], releaseNotes(read("CHANGELOG.md"), parseReleaseTag(args[0]).version));
       return;
     case "pack-outputs": {
-      const [entry] = JSON.parse(read(args[0]));
+      const packed = JSON.parse(read(args[0]));
+      const [entry] = Array.isArray(packed) ? packed : Object.values(packed); // npm <= 11: [entry]; npm 12: { name: entry }
       const file = path.join(args[1], entry.filename);
       const sha256 = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
       output({ tarball: entry.filename, sha256, integrity: entry.integrity });

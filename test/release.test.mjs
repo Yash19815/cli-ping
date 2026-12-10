@@ -34,6 +34,10 @@ test("IR-17: an already-published version is skipped only if it is the same tarb
   assert.equal(publishState(null, "sha512-a"), "absent");
   assert.equal(publishState("sha512-a", "sha512-a"), "same");
   assert.equal(publishState("sha512-b", "sha512-a"), "different");
+  // npm 12 `npm view <spec> dist.integrity --json` prints ["sha512-…"] (seen live with npm 12.2.1).
+  assert.equal(publishState(["sha512-a"], "sha512-a"), "same");
+  assert.equal(publishState(["sha512-b"], "sha512-a"), "different");
+  assert.equal(publishState([], "sha512-a"), "absent");
 });
 
 test("IR-17: the CLI writes step outputs and fails with an annotation", () => {
@@ -56,6 +60,10 @@ test("IR-17: the CLI writes step outputs and fails with an annotation", () => {
     fs.writeFileSync(path.join(dir, "pack.json"), JSON.stringify([{ filename: "cli-ping-2.0.1-rc.1.tgz", integrity: "sha512-x" }]));
     const packed = spawnSync(process.execPath, [script, "pack-outputs", "pack.json", "dist"], { cwd: dir, encoding: "utf8" });
     assert.match(packed.stdout, /^tarball=cli-ping-2.0.1-rc.1.tgz\nsha256=[0-9a-f]{64}\nintegrity=sha512-x\n$/);
+    // npm 12 prints an object keyed by package name instead of npm 11's array (seen live with npm 12.2.1).
+    fs.writeFileSync(path.join(dir, "pack.json"), JSON.stringify({ "cli-ping": { filename: "cli-ping-2.0.1-rc.1.tgz", integrity: "sha512-x" } }));
+    const packed12 = spawnSync(process.execPath, [script, "pack-outputs", "pack.json", "dist"], { cwd: dir, encoding: "utf8" });
+    assert.equal(packed12.stdout, packed.stdout, packed12.stderr);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
