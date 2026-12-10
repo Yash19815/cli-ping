@@ -54,7 +54,7 @@ Afterwards:
 - `npm view cli-ping@2.0.0 dist.attestations` shows the provenance attestation.
 - `npm view cli-ping@2.0.0 dist.integrity` equals the `integrity` output of the verify job.
 - `npx cli-ping@2.0.0 --version` prints `2.0.0`.
-- Announce the release only after these checks succeed (see [LAUNCH_PLAN.md](LAUNCH_PLAN.md)).
+- Announce the release only after these checks succeed (see [LAUNCH_PLAN.md](https://github.com/Yash19815/cli-ping/blob/main/docs/LAUNCH_PLAN.md)).
 
 **Never** move or re-push an existing tag (publish refuses a moved tag). If a release is broken, publish `2.0.1`. Use `npm deprecate` instead of `npm unpublish`.
 

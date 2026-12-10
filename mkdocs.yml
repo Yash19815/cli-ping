@@ -1,0 +1,94 @@
+# Documentation site (GitHub Pages). Built only by .github/workflows/pages.yml;
+# the npm package does not include it and gains no dependency.
+site_name: cli-ping
+site_description: Phone notifications when your AI coding agent finishes a task or needs your approval.
+site_url: https://yash19815.github.io/cli-ping/
+repo_url: https://github.com/Yash19815/cli-ping
+repo_name: Yash19815/cli-ping
+edit_uri: edit/main/docs/
+copyright: MIT License · cli-ping contributors
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - toc.follow
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+nav:
+  - Home: index.md
+  - User guide:
+      - Try it (demo): DEMO.md
+      - Configuration: CONFIGURATION.md
+      - Agent compatibility: AGENT_COMPATIBILITY.md
+      - Custom integrations: INTEGRATIONS.md
+      - Privacy: PRIVACY.md
+  - Quality and security:
+      - External qualification: EXTERNAL_QUALIFICATION_REPORT.md
+      - Security report: SECURITY_REPORT.md
+      - Performance: PERFORMANCE_REPORT.md
+      - Final validation: FINAL_VALIDATION_REPORT.md
+  - Maintainers:
+      - Release checklist: RELEASE_CHECKLIST.md
+      - Maintainer setup: MAINTAINER_SETUP.md
+      - Audit remediation: AUDIT_REMEDIATION.md
+      - Requalification handoff: REQUALIFICATION_HANDOFF.md
+
+# Internal planning notes stay in the repository but are not published.
+exclude_docs: |
+  IMPLEMENTATION_PLAN.md
+  LAUNCH_PLAN.md
+  OPEN_SOURCE_IMPACT.md
+  AUDIT.md

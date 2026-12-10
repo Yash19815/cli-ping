@@ -1,6 +1,6 @@
 # Security report: 2.0.0 (feat/production-readiness)
 
-Baseline: `6b9c973` (1.1.0 source). Findings refer to [AUDIT.md](AUDIT.md). Regression tests are in `test/security.test.mjs`, unless another file is named.
+Baseline: `6b9c973` (1.1.0 source). Findings refer to [AUDIT.md](https://github.com/Yash19815/cli-ping/blob/main/docs/AUDIT.md). Regression tests are in `test/security.test.mjs`, unless another file is named.
 
 An independent review of candidate `9b03d8f` found that several entries below were only partly true (IR-01 … IR-20). The table is updated with the remediation; [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md) maps every independent finding to its fix, tests and commit. All statuses here are **implementation-side** results and await independent requalification.
 

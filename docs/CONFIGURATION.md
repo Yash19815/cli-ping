@@ -62,4 +62,4 @@ cli-ping supports only ntfy. Other channels were evaluated for 2.0 and are not b
 |---|---|---|
 | Desktop notifications (Windows toast, macOS `osascript`, Linux `notify-send`) | Not built in | Each OS needs a different, version-dependent mechanism, and no single dependency-free API covers all three. The agents' own desktop alerts already cover the at-the-desk case. The ntfy desktop web app and ntfy's own clients work as an alternative. |
 | Slack / Discord / Telegram / email | Not built in | ntfy can forward to email itself. For chat apps, use ntfy's webhook support or a self-hosted bridge, which keeps tokens for those services out of cli-ping. |
-| Gotify, Pushover, generic webhook | Roadmap | Possible with plain `fetch`, but each provider needs its own auth model and tests. These are tracked in [ROADMAP.md](../ROADMAP.md) and depend on demand. |
+| Gotify, Pushover, generic webhook | Roadmap | Possible with plain `fetch`, but each provider needs its own auth model and tests. These are tracked in [ROADMAP.md](https://github.com/Yash19815/cli-ping/blob/main/ROADMAP.md) and depend on demand. |

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="t">
+  <title id="t">cli-ping logo: a terminal prompt sending a ping</title>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0f172a"/>
+  <path d="M30 48 L50 64 L30 80" fill="none" stroke="#38bdf8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="56" y="74" width="26" height="9" rx="4.5" fill="#e2e8f0"/>
+  <circle cx="94" cy="40" r="9" fill="#f59e0b"/>
+  <path d="M94 22 a18 18 0 0 1 18 18" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linecap="round"/>
+  <path d="M94 10 a30 30 0 0 1 30 30" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linecap="round" opacity=".55"/>
+</svg>
