@@ -13,8 +13,9 @@ export const DEFAULT_CONTAINER_NAME = "cli-ping-ntfy";
 export const MANAGED_LABEL = "dev.cli-ping.managed";
 export const OWNER_LABEL = "dev.cli-ping.owner";
 export const CONFIG_LABEL = "dev.cli-ping.config";
-export const CACHE_VOLUME = "cli-ping-ntfy-cache";
-export const AUTH_VOLUME = "cli-ping-ntfy-auth";
+
+/** Named volumes of one container (the default name gives cli-ping-ntfy-cache/-auth, as in 1.x). */
+export const volumeNames = (containerName) => ({ cache: `${containerName}-cache`, auth: `${containerName}-auth` });
 
 const MANUAL_URLS = {
   win32: "https://docs.docker.com/desktop/setup/install/windows-install/",
@@ -191,6 +192,7 @@ export function buildRunArgs({
   auth = false,
   owner = "",
 } = {}) {
+  const volumes = volumeNames(containerName);
   const args = [
     "run",
     "-d",
@@ -204,7 +206,7 @@ export function buildRunArgs({
     "-p",
     `${bindAddress}:${port}:80`,
     "-v",
-    `${CACHE_VOLUME}:/var/cache/ntfy`,
+    `${volumes.cache}:/var/cache/ntfy`,
     "-e",
     `NTFY_BASE_URL=${baseUrl}`,
     "-e",
@@ -214,7 +216,7 @@ export function buildRunArgs({
   if (auth) {
     args.push(
       "-v",
-      `${AUTH_VOLUME}:/var/lib/ntfy`,
+      `${volumes.auth}:/var/lib/ntfy`,
       "-e",
       "NTFY_AUTH_FILE=/var/lib/ntfy/user.db",
       "-e",
@@ -243,6 +245,7 @@ export async function pullAndStartNtfyContainer(options = {}) {
     env,
     spawnSyncImpl = spawnSync,
     healthImpl = waitForNtfyHealth,
+    portFreeImpl = isPortFree,
     nowMs = Date.now(),
   } = options;
   if (!validateContainerName(containerName)) throw new Error(`Invalid container name: ${containerName}`);
@@ -253,7 +256,7 @@ export async function pullAndStartNtfyContainer(options = {}) {
   const existing = inspect(containerName);
   if (existing.exists && !existing.managed) {
     throw new Error(
-      `A container named '${containerName}' already exists and was not created by cli-ping. It was left untouched. Remove or rename it yourself, or choose another container name.`
+      `A container named '${containerName}' already exists and was not created by cli-ping 2 (it has no cli-ping label; containers from cli-ping 1.x have none either). It was left untouched. Remove it yourself ('docker rm -f ${containerName}'), or choose another container name.`
     );
   }
   const theirs = existing.labels?.[OWNER_LABEL];
@@ -272,7 +275,8 @@ export async function pullAndStartNtfyContainer(options = {}) {
     return { ...result, reused: true };
   }
 
-  for (const volume of options.auth ? [CACHE_VOLUME, AUTH_VOLUME] : [CACHE_VOLUME]) {
+  const volumes = volumeNames(containerName);
+  for (const volume of options.auth ? [volumes.cache, volumes.auth] : [volumes.cache]) {
     const v = docker(["volume", "inspect", "--format", "{{json .Labels}}", volume]);
     if (v.status !== 0) {
       if (!/no such volume/i.test(detail(v))) throw new Error(`docker volume inspect failed: ${detail(v) || `exit ${v.status}`}`);
@@ -288,7 +292,7 @@ export async function pullAndStartNtfyContainer(options = {}) {
     }
     // Volumes from cli-ping before 2.0 carry no label; they are ours only if our container already uses them.
     if (labels[MANAGED_LABEL] !== "true" && !existing.exists) {
-      throw new Error(`A Docker volume named '${volume}' already exists and was not created by cli-ping. It was left untouched; remove or rename it yourself.`);
+      throw new Error(`A Docker volume named '${volume}' already exists and was not created by cli-ping 2 (volumes from cli-ping 1.x have no label). It was left untouched; remove it yourself ('docker volume rm ${volume}'), or choose another container name.`);
     }
   }
 
@@ -305,20 +309,32 @@ export async function pullAndStartNtfyContainer(options = {}) {
     }
   }
 
-  const restore = (why) => {
+  // Docker Desktop frees a stopped container's host port about a second after `docker stop`
+  // returns, and binding it sooner fails ("ports are not available"). Wait for it, at most 10 s.
+  const portReleased = async () => {
+    for (let i = 0; i < 40; i++) {
+      if ((await portFreeImpl(port, "127.0.0.1")) && (await portFreeImpl(port, "0.0.0.0"))) return;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  };
+
+  const restore = async (why) => {
     const created = inspect(containerName);
     if (created.exists && created.managed && created.labels[CONFIG_LABEL] === configHash) docker(["rm", "-f", created.id]);
     let note = "";
     if (existing.exists) {
-      const back = docker(["rename", existing.id, containerName]).status === 0 && (!existing.running || docker(["start", existing.id]).status === 0);
+      const renamed = docker(["rename", existing.id, containerName]).status === 0;
+      if (renamed && existing.running) await portReleased();
+      const back = renamed && (!existing.running || docker(["start", existing.id]).status === 0);
       note = back ? " The previous container was restored." : ` Restoring the previous container failed; it is kept as '${parked}'.`;
     }
     return new Error(`${why}${note}`);
   };
 
+  if (existing.running) await portReleased();
   const run = docker([...runArgs.slice(0, -2), "--label", `${CONFIG_LABEL}=${configHash}`, ...runArgs.slice(-2)]);
-  if (run.status !== 0) throw restore(`Failed to start Docker container ${containerName}${detail(run) ? `: ${detail(run)}` : ""}.`);
-  if (!(await healthImpl(healthUrl))) throw restore(`The new container did not answer on ${healthUrl}/v1/health; check 'docker logs ${containerName}'.`);
+  if (run.status !== 0) throw await restore(`Failed to start Docker container ${containerName}${detail(run) ? `: ${detail(run)}` : ""}.`);
+  if (!(await healthImpl(healthUrl))) throw await restore(`The new container did not answer on ${healthUrl}/v1/health; check 'docker logs ${containerName}'.`);
 
   if (existing.exists) {
     // Verify immediately before removal that the parked container is still ours.

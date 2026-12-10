@@ -192,7 +192,7 @@ function engine({ containers = [], volumes = {}, fail = {} } = {}) {
 
 const ours = (extra = {}) => ({ name: "cli-ping-ntfy", labels: { [MANAGED_LABEL]: "true", ...extra } });
 const start = (e, opts = {}) =>
-  pullAndStartNtfyContainer({ port: 9000, baseUrl: "http://10.0.0.5:9000", spawnSyncImpl: e.impl, healthImpl: async () => true, nowMs: 7, ...opts });
+  pullAndStartNtfyContainer({ port: 9000, baseUrl: "http://10.0.0.5:9000", spawnSyncImpl: e.impl, healthImpl: async () => true, portFreeImpl: async () => true, nowMs: 7, ...opts });
 
 test("IR-09: never touches a container or volume cli-ping did not create", async () => {
   const foreign = engine({ containers: [{ name: "cli-ping-ntfy", labels: { "com.example": "theirs" } }] });
@@ -204,6 +204,52 @@ test("IR-09: never touches a container or volume cli-ping did not create", async
   const other = engine({ containers: [ours({ [OWNER_LABEL]: "aaaa" })] });
   await assert.rejects(start(other, { owner: "bbbb" }), /another cli-ping installation/);
   assert.deepEqual(other.names(), ["cli-ping-ntfy:up"]);
+});
+
+// Live Docker Desktop 29.10.1 (Windows) frees a stopped container's host port 0.5-0.8 s after
+// `docker stop` returns, so an immediate `docker run` on the same port failed every time.
+test("IR-09: replacement waits until the old container's host port is free before docker run", async () => {
+  const e = engine({ containers: [ours()] });
+  const order = [];
+  let busy = 2; // the port is still bound for the first two probes after the stop
+  const spy = (c, a, o) => (order.push(a[0]), e.impl(c, a, o));
+  const portFreeImpl = async (port, host) => (order.push(`probe ${host}:${port}`), !(busy > 0 && busy--));
+  await start(e, { spawnSyncImpl: spy, portFreeImpl, bindAddress: "127.0.0.1" });
+  const probes = order.flatMap((v, i) => (v.startsWith("probe") ? [i] : []));
+  assert.ok(probes.length >= 4, `probed until free: ${order.join(", ")}`);
+  assert.ok(order.indexOf("rename") < probes[0] && probes.at(-1) < order.indexOf("run"), order.join(", "));
+  assert.deepEqual([...new Set(order.filter((v) => v.startsWith("probe")))].sort(), ["probe 0.0.0.0:9000", "probe 127.0.0.1:9000"]);
+  assert.deepEqual(e.names(), ["cli-ping-ntfy:up"]);
+
+  const fresh = engine();
+  const probed = [];
+  await start(fresh, { portFreeImpl: async (...a) => (probed.push(a), true) });
+  assert.deepEqual(probed, [], "nothing to wait for on a fresh install");
+});
+
+test("IR-09: rollback waits for the failed container's port before restarting the previous one", async () => {
+  const e = engine({ containers: [ours()] });
+  const order = [];
+  const spy = (c, a, o) => (order.push(a[0]), e.impl(c, a, o));
+  const portFreeImpl = async () => (order.push("probe"), true);
+  await assert.rejects(start(e, { spawnSyncImpl: spy, portFreeImpl, healthImpl: async () => false }), /previous container was restored/);
+  const tail = order.slice(order.indexOf("run") + 1).filter((v) => v !== "inspect");
+  assert.deepEqual(tail.slice(0, 2), ["rm", "rename"], order.join(", "));
+  assert.ok(tail.indexOf("probe") > tail.indexOf("rename") && tail.lastIndexOf("probe") < tail.indexOf("start"), order.join(", "));
+  assert.deepEqual(e.names(), ["cli-ping-ntfy:up"]);
+});
+
+test("volumes follow the container name, so a second container never mounts another's data", async () => {
+  const e = engine({ volumes: { "cli-ping-ntfy-cache": {} } }); // e.g. left by cli-ping 1.x, unlabeled
+  const runs = [];
+  const spy = (c, a, o) => (a[0] === "run" && runs.push(a), e.impl(c, a, o));
+  await start(e, { containerName: "qual-x", auth: true, spawnSyncImpl: spy });
+  assert.deepEqual(Object.keys(e.state.volumes).sort(), ["cli-ping-ntfy-cache", "qual-x-auth", "qual-x-cache"]);
+  assert.deepEqual(e.state.volumes["cli-ping-ntfy-cache"], {}, "the other container's volume is untouched");
+  assert.ok(runs[0].includes("qual-x-cache:/var/cache/ntfy") && runs[0].includes("qual-x-auth:/var/lib/ntfy"));
+  assert.ok(!runs[0].some((a) => a.startsWith("cli-ping-ntfy-")));
+  const def = buildRunArgs({ baseUrl: "http://x", auth: true }); // the default name keeps the 1.x/2.0 volume names
+  assert.ok(def.includes("cli-ping-ntfy-cache:/var/cache/ntfy") && def.includes("cli-ping-ntfy-auth:/var/lib/ntfy"));
 });
 
 test("IR-09: replacement is staged: the old container is removed by id only after the new one is healthy", async () => {
