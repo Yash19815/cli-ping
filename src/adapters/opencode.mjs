@@ -8,16 +8,19 @@ import { MANAGED_MARKER, agentDir, defineAdapter, planManagedFile, planRemoveMan
 //   - V2 calls `setup(ctx)`; events arrive from ctx.event.subscribe() as { type, data }.
 //     `Plugin.define` is an identity function in @opencode/plugin v2.4.5, so a
 //     plain object needs no npm dependency.
-//   - V1 >= 1.18.29 detects a default-exported object with `id` and calls
+//   - V1 (source: 1.18.29; loaded live by 1.3.17 and 1.19.6) detects a default-exported object and calls
 //     `server()`, whose `event` hook receives { event: { type, properties } }.
 // Older V1 releases (function exports only) are not supported. The module has
 // no other export: V1's legacy loader rejects any non-function export.
 // Global plugins load from $XDG_CONFIG_HOME/opencode/plugins (default ~/.config).
 // OPENCODE_CONFIG_DIR is an *additional* directory, so it is not used here:
 // installing in both places would load the plugin twice.
-// V2 marks session.idle deprecated and reports idle inside session.status, so
-// only session.status is used for Start/Done (subscribing to both would send Done twice).
-export const OPENCODE_V2_EVENTS = ["session.status", "session.step.failed", "permission.asked"];
+// V2 runs a turn as session.execution.started ... succeeded | failed | interrupted.
+// Live runs of @opencode/cli 2.4.5 and 2.5.0 emitted no session.status or
+// session.idle at all, and a failed step can be retried, so only the execution
+// events end a turn. Permission events carry `action` (V2) / `permission` (V1);
+// only that name is passed on as detail, never the command or path.
+export const OPENCODE_V2_EVENTS = ["session.execution.started", "session.execution.succeeded", "session.execution.failed", "permission.asked"];
 
 const configDir = (home) => path.join(agentDir(home, "XDG_CONFIG_HOME", [".config"]), "opencode");
 const targetPath = (home) => path.join(configDir(home), "plugins", "cli-ping.js");
@@ -27,6 +30,8 @@ export function buildOpenCodePluginSource(notifyScriptPath) {
   return `// ${MANAGED_MARKER} (zero-token ntfy push notifications). Remove with: cli-ping --uninstall
 const NOTIFY_MODULE = ${JSON.stringify(moduleUrl)};
 const V2_EVENTS = ${JSON.stringify(OPENCODE_V2_EVENTS)};
+
+const failedV1 = new Set();
 
 async function dispatch(event, payload) {
   try {
@@ -46,13 +51,16 @@ async function routeV1(event) {
   if (type === "message.updated" && p.info?.role === "user") {
     await dispatch("Start", { session_id, preserve_existing: true });
   } else if (type === "session.status" && p.status?.type === "busy") {
+    failedV1.delete(session_id);
     await dispatch("Start", { session_id, preserve_existing: true });
   } else if (type === "session.idle") {
-    await dispatch("Done", { session_id });
+    // A failed turn ends with session.error and then one or more session.idle: alert once.
+    if (!failedV1.has(session_id)) await dispatch("Done", { session_id });
   } else if (type === "session.error") {
+    failedV1.add(session_id);
     await dispatch("Error", { session_id, error: p.error?.name || "", message: p.error?.data?.message || "" });
   } else if (type === "permission.asked" || (type === "permission.updated" && (!p.status || p.status === "pending"))) {
-    await dispatch("Input", { session_id, request_id: p.id || "", message: p.title || "" });
+    await dispatch("Input", { session_id, request_id: p.id || "", message: p.title || p.permission || "" });
   }
 }
 
@@ -62,14 +70,14 @@ async function routeV2(event) {
   const p = event?.data;
   if (!type || !p || typeof p !== "object") return;
   const session_id = p.sessionID || "";
-  if (type === "session.status" && p.status?.type === "busy") {
-    await dispatch("Start", { session_id, preserve_existing: true });
-  } else if (type === "session.status" && p.status?.type === "idle") {
+  if (type === "session.execution.started") {
+    await dispatch("Start", { session_id });
+  } else if (type === "session.execution.succeeded") {
     await dispatch("Done", { session_id });
-  } else if (type === "session.step.failed") {
+  } else if (type === "session.execution.failed") {
     await dispatch("Error", { session_id, error: p.error?.type || "", message: p.error?.message || "" });
   } else if (type === "permission.asked") {
-    await dispatch("Input", { session_id, request_id: p.id || "", message: p.message || "" });
+    await dispatch("Input", { session_id, request_id: p.id || "", message: p.action || "" });
   }
 }
 
@@ -101,7 +109,7 @@ export default defineAdapter({
   id: "opencode",
   name: "OpenCode",
   configDisplay: "~/.config/opencode/plugins/cli-ping.js (or $XDG_CONFIG_HOME/opencode/plugins)",
-  reloadHint: "Restart your active `opencode` session (requires OpenCode V2, or V1 1.18.29 or newer)",
+  reloadHint: "Restart your active `opencode` session (OpenCode V2, or V1; verified live with 1.3.17, 1.19.6, 2.4.5 and 2.5.0)",
   binaries: ["opencode"],
   configDir,
   targetPath,

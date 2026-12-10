@@ -97,8 +97,8 @@ These CLIs load JS modules instead of shell hooks. The adapter writes a small ES
 
 | Plugin | Start | Done | Input |
 | :--- | :--- | :--- | :--- |
-| OpenCode V2 (`setup`, `ctx.event.subscribe`) | `session.status` busy | `session.status` idle (Error: `session.step.failed`) | `permission.asked` |
-| OpenCode V1 ≥ 1.18.29 (`server` hook) | user `message.updated`, or `session.status` busy | `session.idle` (Error: `session.error`) | `permission.asked`, or `permission.updated` while pending |
+| OpenCode V2 (`setup`, `ctx.event.subscribe`) | `session.execution.started` | `session.execution.succeeded` (Error: `session.execution.failed`; `interrupted` is ignored) | `permission.asked` |
+| OpenCode V1 (`server` hook; live: 1.3.17, 1.19.6) | user `message.updated`, or `session.status` busy | `session.idle`, except after `session.error` until the next busy (Error: `session.error`) | `permission.asked`, or `permission.updated` while pending |
 | Pi | `agent_start` | `agent_settled` | — |
 
 Older Node versions treat a `.js` file as CommonJS unless a nearby `package.json` says `"type": "module"`. The generated files use `export`, so the host CLI must load them as ESM. The tests create that `package.json` before importing them.

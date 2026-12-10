@@ -23,7 +23,8 @@ async function loadPlugin() {
   fs.writeFileSync(file, buildOpenCodePluginSource(runner));
   const mod = await import(pathToFileURL(file).href);
   const calls = () => (globalThis[key] || []).map((c) => [c.event, c.payload.session_id, c.payload.request_id ?? ""]);
-  return { home, mod, calls, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
+  const inputMessages = () => (globalThis[key] || []).filter((c) => c.event === "Input").map((c) => c.payload.message);
+  return { home, mod, calls, inputMessages, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 
 // Ported from OpenCode v1.18.29 packages/opencode/src/plugin/shared.ts
@@ -63,21 +64,59 @@ test("OpenCode plugin: V1 1.18.29 loader detects the object entrypoint and calls
     await send("message.updated", { info: { role: "assistant", sessionID: "s1" } });
     await send("permission.updated", { id: "perm-1", sessionID: "s1", status: "pending" });
     await send("permission.updated", { id: "perm-1", sessionID: "s1", status: "approved" });
+    // Shape recorded from a live OpenCode 1.19.6 run (no `title` field).
+    await send("permission.asked", { id: "per_9", sessionID: "s1", permission: "bash", patterns: ["echo hi"], metadata: { command: "echo hi" }, always: ["echo *"], tool: { messageID: "m", callID: "c" } });
+    await send("session.idle", { sessionID: "s1" });
+    // A failed turn, as live 1.19.6 and 1.3.17 emit it: error, then idle twice. One alert, not two.
+    await send("session.status", { sessionID: "s1", status: { type: "busy" } });
     await send("session.error", { sessionID: "s1", error: { name: "APIError", data: { message: "boom" } } });
+    await send("session.status", { sessionID: "s1", status: { type: "idle" } });
+    await send("session.idle", { sessionID: "s1" });
+    await send("message.updated", { info: { role: "assistant", sessionID: "s1" } });
+    await send("session.idle", { sessionID: "s1" });
+    await send("session.status", { sessionID: "s1", status: { type: "busy" } }); // the next turn is reported again
     await send("session.idle", { sessionID: "s1" });
     await hooks.event({ event: null });
     assert.deepEqual(p.calls(), [
       ["Start", "s1", ""],
       ["Input", "s1", "perm-1"],
+      ["Input", "s1", "per_9"],
+      ["Done", "s1", ""],
+      ["Start", "s1", ""],
       ["Error", "s1", ""],
+      ["Start", "s1", ""],
       ["Done", "s1", ""],
     ]);
+    assert.deepEqual(p.inputMessages(), ["", "bash"], "detail names the permission, never the command");
   } finally {
     p.cleanup();
   }
 });
 
-test("OpenCode plugin: V2 2.4.5 setup() subscribes, maps one notification per event and cleans up", async () => {
+// A V2 server stub. `honourTypes` mirrors the real server, which sends only the
+// requested types; without it every event is delivered, as a stricter check.
+function v2Server(events, { honourTypes = true } = {}) {
+  const server = { request: null, drained: false, ended: false };
+  server.ctx = {
+    event: {
+      subscribe(opts) {
+        server.request = opts;
+        return (async function* () {
+          for (const e of events) if (!honourTypes || !opts.types || opts.types.includes(e.type)) yield { id: "evt", created: 0, ...e };
+          server.drained = true; // reached only after the plugin handled every event
+          await new Promise((resolve) => opts.signal.addEventListener("abort", resolve, { once: true }));
+          server.ended = true;
+        })();
+      },
+    },
+  };
+  server.settle = async () => {
+    for (let i = 0; i < 200 && !server.drained; i++) await new Promise((r) => setTimeout(r, 5));
+  };
+  return server;
+}
+
+test("OpenCode plugin: V2 setup() follows session.execution.*, one notification per event, and cleans up", async () => {
   const p = await loadPlugin();
   try {
     const plugin = p.mod.default;
@@ -86,34 +125,22 @@ test("OpenCode plugin: V2 2.4.5 setup() subscribes, maps one notification per ev
     assert.ok(plugin.id.trim());
     assert.equal(typeof plugin.setup, "function");
 
-    let request;
-    const events = [
-      { type: "session.status", data: { sessionID: "s2", status: { type: "busy" } } },
-      { type: "session.status", data: { sessionID: "s2", status: { type: "retry", attempt: 1, message: "x", next: 1 } } },
-      { type: "permission.asked", data: { id: "per_1", sessionID: "s2", action: "edit", resources: [], message: "Edit a.txt?" } },
-      { type: "permission.asked", data: { id: "per_2", sessionID: "s2", action: "bash", resources: [] } },
-      { type: "session.step.failed", data: { sessionID: "s2", assistantMessageID: "m1", error: { type: "provider", message: "rate limited" } } },
-      { type: "session.status", data: { sessionID: "s2", status: { type: "idle" } } },
-      { type: "session.idle", data: { sessionID: "s2" } }, // deprecated twin; not subscribed, ignored if delivered
-    ];
-    let ended = false;
-    const ctx = {
-      event: {
-        subscribe(opts) {
-          request = opts;
-          return (async function* () {
-            for (const e of events) yield { id: "evt", created: 0, ...e };
-            await new Promise((resolve) => opts.signal.addEventListener("abort", resolve, { once: true }));
-            ended = true;
-          })();
-        },
-      },
-    };
-    const cleanup = await plugin.setup(ctx);
+    // The event stream recorded from live `@opencode/cli` 2.4.5 and 2.5.0 runs: a turn is
+    // session.execution.started ... succeeded; neither version emitted session.status or session.idle.
+    const server = v2Server([
+      { type: "session.execution.started", data: { sessionID: "s2" } },
+      { type: "permission.asked", data: { id: "per_1", sessionID: "s2", action: "shell", resources: ["echo hi"], save: ["echo *"], source: { type: "tool", messageID: "m", id: "c" } } },
+      { type: "permission.asked", data: { id: "per_2", sessionID: "s2", action: "edit", resources: ["a.txt"] } },
+      { type: "session.execution.failed", data: { sessionID: "s2", error: { type: "provider", message: "rate limited" } } },
+      { type: "session.execution.succeeded", data: { sessionID: "s2" } },
+      { type: "session.execution.interrupted", data: { sessionID: "s2" } }, // the user stopped the turn: no alert
+    ]);
+    const cleanup = await plugin.setup(server.ctx);
     assert.equal(typeof cleanup, "function");
-    assert.deepEqual(request.types, OPENCODE_V2_EVENTS);
-    assert.equal(request.signal.aborted, false);
-    for (let i = 0; i < 200 && p.calls().length < 5; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(server.request.types, OPENCODE_V2_EVENTS);
+    for (const type of ["session.execution.started", "session.execution.succeeded", "session.execution.failed", "permission.asked"]) assert.ok(OPENCODE_V2_EVENTS.includes(type), type);
+    assert.equal(server.request.signal.aborted, false);
+    await server.settle();
     assert.deepEqual(p.calls(), [
       ["Start", "s2", ""],
       ["Input", "s2", "per_1"],
@@ -121,10 +148,37 @@ test("OpenCode plugin: V2 2.4.5 setup() subscribes, maps one notification per ev
       ["Error", "s2", ""],
       ["Done", "s2", ""],
     ]);
+    assert.deepEqual(p.inputMessages(), ["shell", "edit"], "detail names the action, never the resources");
     await cleanup();
-    assert.equal(request.signal.aborted, true);
-    for (let i = 0; i < 50 && !ended; i++) await new Promise((r) => setTimeout(r, 5));
-    assert.equal(ended, true, "subscription loop exits on cleanup");
+    assert.equal(server.request.signal.aborted, true);
+    for (let i = 0; i < 50 && !server.ended; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(server.ended, true, "subscription loop exits on cleanup");
+  } finally {
+    p.cleanup();
+  }
+});
+
+test("OpenCode plugin: V2 legacy session.status / step events, if delivered, never add a second Start, Error or Done", async () => {
+  const p = await loadPlugin();
+  try {
+    const server = v2Server(
+      [
+        { type: "session.execution.started", data: { sessionID: "s3" } },
+        { type: "session.status", data: { sessionID: "s3", status: { type: "busy" } } },
+        { type: "session.step.failed", data: { sessionID: "s3", error: { type: "provider", message: "retried" } } }, // a retried step is not the turn's end
+        { type: "session.execution.succeeded", data: { sessionID: "s3" } },
+        { type: "session.status", data: { sessionID: "s3", status: { type: "idle" } } },
+        { type: "session.idle", data: { sessionID: "s3" } },
+      ],
+      { honourTypes: false }
+    );
+    const cleanup = await p.mod.default.setup(server.ctx);
+    await server.settle();
+    assert.deepEqual(p.calls(), [
+      ["Start", "s3", ""],
+      ["Done", "s3", ""],
+    ]);
+    await cleanup();
   } finally {
     p.cleanup();
   }
