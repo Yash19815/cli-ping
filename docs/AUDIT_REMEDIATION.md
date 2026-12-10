@@ -38,6 +38,16 @@
 
 ## Release blockers (12)
 
+**Update 2026-12-10 (external qualification; [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md)).** Implementation-side, not independent acceptance:
+
+- **IR-09 / IR-10:** LIVE PASS on a real Docker Desktop 29.10.1 engine (33/33 checks). Two defects were found and fixed (`bda1873`):
+  - a same-port replacement always failed and was rolled back, because Docker Desktop frees the port late;
+  - volumes did not follow the container name.
+- **IR-04:** LIVE PASS with a stub model on OpenCode 1.3.17, 1.19.6, 2.4.5 and 2.5.0, after three fixes (`dd91539`). Before them, V2 never sent *Task finished*, and V1 sent two alerts for a failed turn. One residual remains: `opencode run` can exit before a slow send finishes (R-1).
+- **IR-17:** the release rehearsal passed 24/24, and npm 12 output-format defects were fixed (`ec920ad`). The `npm` environment and trusted publisher are configured (verified read-only), but the first trusted publication has not happened, so IR-17 stays **externally open**.
+- **IR-19:** still open. The live Codex `/hooks` trust step needs the owner (manual procedure in the report).
+- **IR-20:** the ntfy image was re-triaged. v2.38.4 has 0 HIGH/CRITICAL, but 6 UNKNOWN-severity Go CVEs, accepted pending an upstream rebuild (S-1). Scorecard has no result yet: the repo has never been scored.
+
 IR-01, 02, 03, 04, 05, 07, 08, 09, 10, 15, 17, 19: all implemented with regression tests. External verification remains for IR-04 (live OpenCode), IR-09/10 (real Docker), IR-17 (npm trusted publishing setup; a publish rehearsal is not permitted) and IR-19 (live Codex trust prompt). No blocker has an unresolved implementation defect known to the implementer.
 
 ## Original 28 audit findings (implementation-side)

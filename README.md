@@ -66,7 +66,7 @@ npx cli-ping --dry-run        # show every file that would change, write nothing
 | Pi Coding Agent | ✓ | ✓ | — | `~/.pi/agent/extensions/cli-ping.js` |
 | **Anything else** | ✓ | ✓ | ✓ | [`cli-ping notify`](docs/INTEGRATIONS.md) |
 
-Each integration is built from the agent's published documentation or source and covered by automated tests with simulated payloads. None has yet been checked against a live agent build for v2. Codex skips new or changed hooks until you trust them in `/hooks`. OpenCode needs V2, or V1 1.18.29 or newer. Cursor's start event is not yet verified. [AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md) lists, per agent, what is source-verified, spec-verified or mock-tested, and which `*_HOME` / config-dir variables are honoured. A reported live check is the most useful contribution you can make.
+Each integration is built from the agent's published documentation or source and covered by automated tests with simulated payloads. OpenCode (V1 1.3.17 and 1.19.6, V2 2.4.5 and 2.5.0) has been run live with a local stub model; the other agents have not yet been checked against a live build for v2 ([details](docs/EXTERNAL_QUALIFICATION_REPORT.md)). Codex skips new or changed hooks until you trust them in `/hooks`. OpenCode works with V2 and V1 (tested live with 1.3.17 and 1.19.6). Cursor's start event is not yet verified. [AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md) lists, per agent, what is source-verified, spec-verified or mock-tested, and which `*_HOME` / config-dir variables are honoured. A reported live check is the most useful contribution you can make.
 
 ## What your phone receives
 

@@ -1,5 +1,15 @@
 # Agent compatibility
 
+> **Live results 2026-12-10** ([EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md)).
+>
+> OpenCode is **LIVE PASS (stub model)** on V1 1.3.17 and 1.19.6 and on V2 2.4.5 and 2.5.0:
+> - **V2** runs a turn as `session.execution.started` … `succeeded|failed` and emits no `session.status` or `session.idle`. The plugin follows the execution events.
+> - **V1** ends a failed turn with `session.error` followed by two `session.idle` events, and cli-ping sends one alert for it.
+> - **V1 1.3.17** also loads the plugin, so the source-based minimum of 1.18.29 below is conservative.
+> - **`opencode run`** exits about 25–100 ms after the turn without waiting for plugins, so a slow send can be lost in one-shot mode. The TUI and `opencode serve` are unaffected.
+>
+> Every other agent is still MOCK or SOURCE verified only. Claude Code and Codex have manual procedures; Gemini, Copilot, Cursor, Qoder and Pi are BLOCKED because they are not installed. Where the table below lists `session.status` or `session.step.failed` for OpenCode V2, that came from source reading.
+
 The hook registrations below were checked against upstream documentation on **2026-12-07**; OpenCode, Codex, Pi and the config-dir overrides were rechecked against upstream source and docs on **2026-12-09** during the independent-audit remediation ([AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md)). Agents change their hook APIs often. If an agent behaves differently from this table, please open an issue that includes the agent version.
 
 ## Verification levels

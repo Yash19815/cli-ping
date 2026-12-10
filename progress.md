@@ -43,6 +43,22 @@ Independent audit of `9b03d8f`: **NOT READY** (20 findings, 12 blockers). Remedi
 
 ## Maintainer actions (manual)
 
+**Update 2026-12-10:** see [docs/EXTERNAL_QUALIFICATION_REPORT.md](docs/EXTERNAL_QUALIFICATION_REPORT.md).
+
+Items 2 and 6 below are partly done:
+- The `npm` environment and trusted publisher are configured but have never published.
+- The "Protect main" ruleset exists, without required checks.
+
+Item 5 is done: the ntfy image is v2.38.4, with 0 HIGH/CRITICAL and 6 UNKNOWN Go CVEs accepted pending an upstream rebuild.
+
+Item 3 is partly done: OpenCode was run live with a stub model, and manual procedures are written for Claude Code and Codex.
+
+New:
+- run the manual Claude/Codex/phone tests;
+- decide on R-1;
+- dismiss the false-positive alerts;
+- PR #7 needs review and a rebase.
+
 1. Review the draft PR, then merge it when satisfied.
 2. Configure the npm trusted publisher and the `npm` environment (`docs/MAINTAINER_SETUP.md`).
 3. Live-check the agents (issue #1), including the Codex `/hooks` trust step and OpenCode V2.

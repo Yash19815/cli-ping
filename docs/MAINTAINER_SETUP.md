@@ -1,5 +1,21 @@
 # Maintainer setup (one-time, manual)
 
+> **Status 2026-12-10 (verified read-only with `gh api`).**
+>
+> Done:
+> - Dependabot alerts and security updates, secret scanning, push protection and private vulnerability reporting are enabled.
+> - The `npm` environment requires reviewer Yash19815 and deploys only from `v*.*.*` tags.
+> - The "Protect main" ruleset is active (deletion, non-fast-forward, pull request).
+> - Default workflow token: `read`.
+>
+> Still recommended (owner decision):
+> - turn off "allow administrators to bypass" on `npm`;
+> - add the CI checks as required status checks;
+> - add a tag ruleset for `v*`;
+> - enable "require actions pinned to a full-length commit SHA" and an allow-list.
+>
+> The trusted publisher was configured on npmjs.com, but it has not yet published.
+
 These settings need the repository owner's account. They are recommendations: none of them is enabled automatically, so none of them can lock you out unexpectedly.
 
 ## Already configured (2026-12-08, via `gh`)

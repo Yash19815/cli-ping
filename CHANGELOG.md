@@ -13,6 +13,7 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 - **Claude Code** `Notification` hooks now use a matcher, so only permission prompts and questions alert. In 1.x every notification type triggered an alert, including the idle reminder that fires about 60 s after each finished turn.
 - `cli-ping --status` masks the topic and the token.
 - The legacy `setup-ai-ntfy.ps1` script was removed.
+- Docker: cli-ping now manages only containers and volumes that carry its `dev.cli-ping.*` labels. A 1.x `cli-ping-ntfy` container and `cli-ping-ntfy-cache` volume have no labels, so 2.0 leaves them alone and setup stops with a message. Remove them (`docker rm -f cli-ping-ntfy`, `docker volume rm cli-ping-ntfy-cache`; the volume holds only cached messages) or choose another container name.
 
 ### Added
 
@@ -53,13 +54,23 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 - Windows: config, backups and replacements get a private DACL (user, SYSTEM, Administrators); a token is never stored if protection fails.
 - Rollback no longer overwrites changes made by someone else during setup; Codex `notify` backups never replace a newer value; uninstall keeps the runtime while any hook remains.
-- OpenCode: one plugin file works with V2 and with V1 1.18.29 or newer.
+- OpenCode: one plugin file works with V2 and with V1 (verified live on 1.3.17 and 1.19.6).
 - Agent config-dir variables are honoured (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME`, `PI_CODING_AGENT_DIR`); setup tells Codex users to trust the hooks in `/hooks`.
 - Distinct approvals in one turn are no longer deduplicated away; a repeated short completion stays filtered; state is pruned on every event; HTTP-date `Retry-After` is honoured; no sleep after the final failed attempt.
 - Docker: replacement is staged and restored on failure; remote Docker contexts are refused.
 - `--export` leaves out the topic and endpoint unless `--include-secrets`.
 - Endpoints with a query string or fragment are rejected.
 - Release workflow: valid YAML, actionlint in CI, publishes one verified tarball with re-runnable gates.
+
+### Fixed (external qualification, 2026-12-10)
+
+- Setup: Ctrl+C at a prompt now cancels setup (exit 130) with nothing written. Before, the prompt fell back to its default and setup wrote hooks for a run the user had cancelled.
+- Docker: replacing a container on the same port no longer fails on Docker Desktop, which frees the old port up to a second after `docker stop`. Rollback waits the same way before it restarts the previous container.
+- Docker: volumes are named after the container (`<name>-cache`, `<name>-auth`), so a second container never mounts another one's data. The default name keeps the 1.x volume names.
+- OpenCode V2 (2.4.5, 2.5.0): Start, Done and Error follow `session.execution.started|succeeded|failed`. Live runs showed these versions never emit `session.status` or `session.idle`, so *Task finished* was never sent.
+- OpenCode V1: a failed turn sends one *Stopped with an error* alert, not that alert followed by *Task finished*.
+- OpenCode: in detailed mode, permission alerts name the requested permission (for example `bash` or `shell`), never the command.
+- Release: `release-check.mjs` reads the npm 12 output formats of `npm pack --json` and `npm view --json`. With npm 12 the verify step failed, and re-running an already published release was refused as "different contents".
 
 ### Security
 

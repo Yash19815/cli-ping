@@ -26,6 +26,22 @@ This hands the corrected 2.0.0 candidate to an independent reviewer. It is the i
 
 ## Known limitations and remaining external verification
 
+**Update 2026-12-10:** [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md) supersedes several items in the list below:
+
+- **Docker:** now qualified on a real engine.
+- **OpenCode:** now run live (stub model).
+- **Semgrep and Trivy:** run locally.
+- **ntfy image:** re-triaged.
+- **`npm` environment and trusted publisher:** configured.
+
+Still open: live Claude Code, Codex and the other five agents; the Codex `/hooks` trust step; phone delivery; the first trusted publication; R-1 (`opencode run` exit); Scorecard. To reproduce, run from the repository root:
+
+- `node scripts/qualify/docker-live.mjs` (needs a local Docker engine)
+- `node scripts/qualify/opencode-live.mjs <opencode binary> <v1|v2>`
+- `node scripts/qualify/release-rehearsal.mjs`
+
+Contributor PR #7 (Issue #4) targets this branch and was not reviewed here. Include it in requalification if it is accepted.
+
 - No coding agent was run live. OpenCode is source- and mock-verified only, Cursor's start event is unverified for the CLI, and the Codex `/hooks` trust step is untested live.
 - Docker: only a simulated engine. No real container was pulled, started, replaced or restored.
 - Release: the workflow parses and its gates are unit-tested, but the publish path has never run. The npm trusted publisher and the `npm` environment are not configured. actionlint runs in CI; it was not run locally.

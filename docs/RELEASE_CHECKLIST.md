@@ -1,5 +1,15 @@
 # Release checklist
 
+> **Update 2026-12-10.** The rows in the status table below were recorded earlier and are kept as recorded; this note supersedes them:
+> - The `npm` environment (reviewer, `v*.*.*` tags) and the npm trusted publisher are configured (environment verified read-only; the trusted publisher can only be checked on npmjs.com), but they have never published.
+> - The release path was rehearsed without publishing, 24/24 (`scripts/qualify/release-rehearsal.mjs`).
+> - Live agent checks: OpenCode only (stub model); see [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md).
+>
+> Before tagging:
+> - set the 2.0.0 date in the CHANGELOG (verify refuses "Unreleased");
+> - confirm CI is green on the final SHA;
+> - make sure independent requalification is done.
+
 Releases are cut by pushing a `vX.Y.Z` (or `vX.Y.Z-pre.N`) tag on a commit that is already on `main`. `.github/workflows/release.yml` then runs these jobs:
 
 1. **verify**: `scripts/release-check.mjs verify` requires a strict SemVer tag equal to `package.json` and a *dated* `## [X.Y.Z]` section in `CHANGELOG.md` (an "Unreleased" heading fails). The tagged commit must be an ancestor of `origin/main`. Then tests, coverage gate and package check run, and the tarball is packed **once** and uploaded as an artifact with its sha256 and npm integrity.

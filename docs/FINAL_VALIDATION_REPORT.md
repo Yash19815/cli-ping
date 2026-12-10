@@ -1,5 +1,26 @@
 # Final validation report
 
+## External qualification (2026-12-10)
+
+Full evidence: [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md).
+
+| Check | Result |
+| :--- | :--- |
+| Tests | 172 tests: 170 pass, 0 fail, 2 skipped |
+| Coverage | 97.61 % lines, 88.23 % branches, 98.45 % functions |
+| Package | 26 files, 56.2 kB packed, 177.6 kB unpacked, 0 dependencies |
+| `git diff --check` | clean |
+| Real Docker (IR-09/10) | LIVE PASS 33/33, Docker Desktop 29.10.1 |
+| Live agents | OpenCode V1 1.3.17 and 1.19.6, V2 2.4.5 and 2.5.0 (stub model). The other 7 agents: not run |
+| Semgrep 1.187.0, CI rules | 0 findings |
+| Trivy fs | 0 findings |
+| Trivy image (amd64, arm64) | 0 HIGH/CRITICAL, 8 UNKNOWN |
+| Release rehearsal | 24/24, non-publishing |
+
+Still not verified: phone delivery, live Claude Code, Codex, Gemini, Copilot, Cursor, Qoder and Pi, and npm trusted publication.
+
+The 2026-12-09 statements below are kept as recorded. Where they say "not run locally" (Semgrep, Trivy) or "a real Docker engine" is not verified, the table above supersedes them.
+
 ## Remediation candidate (2026-12-09)
 
 These checks were run after the independent-audit remediation, at code commit `cdd0422` on `feat/production-readiness`, on Windows 11 Pro with Node v26.2.0 and npm 12.2.1. Linux and macOS are covered only by CI on PR #6. These are the implementer's results, **not independent acceptance**. Requalification is pending ([REQUALIFICATION_HANDOFF.md](REQUALIFICATION_HANDOFF.md)).
