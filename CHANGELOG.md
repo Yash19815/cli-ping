@@ -16,6 +16,8 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Added
 
+- `cli-ping --doctor` reports each supported agent's effective configuration directory and whether it comes from the default path or an environment variable override.
+
 - `--dry-run` (setup and uninstall), `--doctor`, `config get|set|unset|reset`, `--export`/`--import`, `--history`, and `cli-ping notify` for any CLI ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
 - Preferences, all documented in [docs/CONFIGURATION.md](docs/CONFIGURATION.md):
   - privacy modes
@@ -71,6 +73,7 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Added
 
+
 - `src/docker.mjs`: Docker detection, installation (winget/choco, brew, `get.docker.com`), daemon start, port validation, and the `cli-ping-ntfy` container on a chosen port (default `8085`).
 - Self-hosted wizard option *Local Docker container*.
 - `test/docker.test.mjs`.
@@ -99,6 +102,7 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Added
 
+
 - First release: a zero-dependency ESM CLI (`npx cli-ping`) with the following:
   - a setup wizard
   - support for 8 agents
@@ -114,3 +118,6 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 [1.0.3]: https://github.com/Yash19815/cli-ping/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Yash19815/cli-ping/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Yash19815/cli-ping/tree/v1.0.1
+
+
+
