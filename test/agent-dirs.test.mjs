@@ -44,9 +44,20 @@ test("doctor adapter config details report defaults and every supported override
   const cleared = Object.fromEntries(AGENT_DIR_VARS.map((name) => [name, ""]));
   withEnv(cleared, () => {
     const defaults = new Map(detectAdapters(home).map(({ adapter, configDir }) => [adapter.id, configDir]));
-    assert.deepEqual(defaults.get("claude"), { path: path.join(home, ".claude"), source: "default" });
-    assert.deepEqual(defaults.get("gemini"), { path: path.join(home, ".gemini"), source: "default" });
-    assert.deepEqual(defaults.get("opencode"), { path: path.join(home, ".config", "opencode"), source: "default" });
+    const defaultPaths = {
+      claude: path.join(home, ".claude"),
+      codex: path.join(home, ".codex"),
+      gemini: path.join(home, ".gemini"),
+      copilot: path.join(home, ".copilot"),
+      cursor: path.join(home, ".cursor"),
+      qoder: path.join(home, ".qoder"),
+      opencode: path.join(home, ".config", "opencode"),
+      pi: path.join(home, ".pi", "agent"),
+    };
+    assert.equal(defaults.size, 8, "all eight supported agents are included");
+    for (const [id, configDir] of Object.entries(defaultPaths)) {
+      assert.deepEqual(defaults.get(id), { path: configDir, source: "default" }, `${id} default config directory`);
+    }
 
     for (const [id, [envVar, expectedFile]] of Object.entries(RELOCATED)) {
       const override = path.resolve("/custom", id);

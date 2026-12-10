@@ -162,6 +162,27 @@ test(
 );
 
 test(
+  "doctor reports an overridden agent config directory",
+  withExitCode(async () => {
+    const h = home();
+    const override = path.join(h, "custom-codex");
+    const previousCodexHome = process.env.CODEX_HOME;
+    try {
+      process.env.CODEX_HOME = override;
+      const results = await runDoctor(h, { offline: true, print: false });
+      assert.ok(results.some((result) =>
+        result.area === "OpenAI Codex CLI" &&
+        result.message === `Config directory: ${override} ($CODEX_HOME)`
+      ));
+    } finally {
+      if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = previousCodexHome;
+      fs.rmSync(h, { recursive: true, force: true });
+    }
+  })
+);
+
+test(
   "doctor flags plain HTTP to public hosts and hooks pointing at another runner",
   withExitCode(async () => {
     const h = home({ version: 2, endpoint: "http://ntfy.example.com/t" });
