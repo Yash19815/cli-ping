@@ -1,5 +1,43 @@
 # Targeted review remediation — 2026-12-11
 
+## Final owner decision and acceptance update
+
+Recorded December 11, 2026.
+
+The repository owner explicitly stated:
+
+> I explicitly approve the restricted managed ntfy deployment risk for cli-ping v2.0.0, subject to all documented security restrictions.
+
+This approval supersedes the historical pending-approval statements below. It does not remove any restriction or establish that the upstream vulnerabilities are patched.
+
+- Managed Docker remains loopback-only.
+- No LAN/public exposure, forwarding, proxies or tunnels.
+- All documented authentication, trusted-client and outbound restrictions remain applicable.
+- Existing installations are not automatically migrated.
+- Upstream patch availability must be monitored.
+- First real npm OIDC publication remains pending.
+
+### Final security disposition
+
+The owner authenticated against GitHub and retrieved the PR-specific CodeQL inventory.
+
+- Alerts #1-#5: intentional network transmission to the configured endpoint, reviewed against the implementation and documented trust boundary.
+- Alert #8: apparent false positive in an isolated, non-packaged OpenCode test fixture; the generated key is sanitized and serialized.
+- Alerts #6, #7, #9, #10, #11 and #12: confirmed fixed.
+- The six reviewed conversations were resolved with individual technical explanations. The underlying alerts remain open.
+- OpenSSF Scorecard alerts #13-#17 concern branch protection, fuzzing, repository age, code review and the Best Practices badge. They remain open as improvement opportunities.
+- No security alert was dismissed to obtain merge approval.
+
+Independent core acceptance: CONDITIONALLY READY at 821a95a.
+Landing integration: 49d43d3.
+Production candidate merged into main: 1447c0f.
+Main CI, Pages, CodeQL, Security scan and Scorecard workflows passed.
+The owner verified HTTP 200 from the deployed website.
+
+Remaining release gates: final release-preparation CI, trusted-publisher confirmation, tagging, authorized publication and provenance verification.
+
+The original remediation record follows unchanged for historical traceability.
+
 Base candidate: `47e6e4a928a36f628f46468fdd9970152feca7e4`. Scope: RR-01 through RR-05. Only `independent-review/CLAUDE_REQUALIFICATION_HANDOFF.md` was read from reviewer materials. Reviewer artifacts and social preview were not changed.
 
 ## RR-01 — release rehearsal

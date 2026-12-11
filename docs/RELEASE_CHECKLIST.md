@@ -1,5 +1,26 @@
 # Release checklist
 
+> **Current release status: December 11, 2026.**
+>
+> This update supersedes historical status statements below.
+>
+> - Core independently conditionally accepted at 821a95a.
+> - Landing page accepted at 49d43d3.
+> - PR #6 merged into main at 1447c0f.
+> - Main CI, security scanning and Pages deployment passed.
+> - Release rehearsal: 24/24 passed.
+> - Real Docker qualification: 34/34 passed.
+> - Claude and Codex completion and public iPhone delivery observed by the owner.
+> - OpenCode Windows stub-model qualification completed; delivery remains best effort.
+> - Five integrations remain pending live lifecycle qualification.
+> - Restricted ntfy residual risk explicitly approved by the owner.
+> - Six reviewed CodeQL alerts remain open; six historical alerts are fixed.
+> - npm environment configured; trusted-publisher entry must be reconfirmed before tagging.
+> - npm latest remains 1.0.3 until publication succeeds.
+> - All release preparation changes must pass through a pull request.
+> - Actual OIDC publication and provenance verification remain pending.
+
+
 > **Update 2026-12-10.** The rows in the status table below were recorded earlier and are kept as recorded; this note supersedes them:
 > - The `npm` environment (reviewer, `v*.*.*` tags) and the npm trusted publisher are configured (environment verified read-only; the trusted publisher can only be checked on npmjs.com), but they have never published.
 > - The release path was rehearsed without publishing, 24/24 (`scripts/qualify/release-rehearsal.mjs`).
@@ -43,7 +64,8 @@ Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](M
 git switch main && git pull                 # after the PR is merged
 npm test && npm run coverage && npm run check:package
 # edit CHANGELOG.md: "## [2.0.0] — 2026-MM-DD"
-git commit -am "chore(release): v2.0.0" && git push origin main
+# Commit release preparation on a feature branch, open a PR, and merge after CI.
+# Synchronize local main to the approved merge commit before tagging.
 git tag -s v2.0.0 -m "v2.0.0"               # -a if you do not sign tags
 git push origin v2.0.0
 # approve the "npm" deployment in the Actions tab

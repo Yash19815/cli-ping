@@ -105,7 +105,7 @@ Choose *Self-hosted → Start a local Docker container* in the wizard. cli-ping 
 - binds only to `127.0.0.1`; managed LAN/public exposure is disabled pending upstream ntfy CVE fixes
 - offers access control (deny anonymous access plus a token) and iOS instant-delivery relaying, each opt-in
 
-The pinned image still has six unique dependency CVEs (eight UNKNOWN scan entries per architecture). No patched official image was found on December 11, 2026. Loopback limits exposure but does not fix the vulnerabilities. Do not forward this managed container publicly. External servers require a patched build or an explicitly approved restricted deployment with deny-anonymous authentication, trusted clients, HTTPS, firewall rules and resource limits. Proxy/relay responses remain an outbound attack surface. Owner risk approval remains pending. Phones cannot directly reach this computer's loopback URL. See [targeted remediation](docs/TARGETED_REMEDIATION.md).
+The pinned image still has six unique dependency CVEs (eight UNKNOWN scan entries per architecture). No patched official image was found on December 11, 2026. Loopback limits exposure but does not fix the vulnerabilities. Do not forward this managed container publicly. External servers require a patched build or an explicitly approved restricted deployment with deny-anonymous authentication, trusted clients, HTTPS, firewall rules and resource limits. Proxy/relay responses remain an outbound attack surface. The repository owner explicitly approved this restricted deployment risk on December 11, 2026. All documented restrictions remain mandatory. Phones cannot directly reach this computer's loopback URL. See [targeted remediation](docs/TARGETED_REMEDIATION.md).
 
 ## Troubleshooting
 
