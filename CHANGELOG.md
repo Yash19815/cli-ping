@@ -66,6 +66,8 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Fixed (external qualification, 2026-12-10)
 
+- 🔧 Fix (Docker qualification): induce replacement startup failure with a missing executable in the real pinned image, keeping the loopback-only bind. Assert parking, nonzero Docker exit, failed-container removal, original identity/health/authentication/cache restoration and cleanup.
+
 - 🔧 Fix (targeted requalification): release rehearsal no longer needs Bash/WSL; validates Git status and refs, npm pack formats and subprocess results, uses isolated caches, and tests failure exit status from a parent process.
 - 🔧 Fix (security mitigation): managed ntfy now binds only to `127.0.0.1` and refuses LAN/public binds before Docker commands while upstream dependency CVEs remain unresolved. Existing containers are not automatically migrated. Residual risk still requires owner approval.
 - Correct compatibility evidence: owner-verified Claude/Codex completion and public iPhone delivery; Windows-only OpenCode stub qualification; other five agents lack live lifecycle qualification. Document best-effort OpenCode process-tree escape limits.

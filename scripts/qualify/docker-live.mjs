@@ -326,7 +326,8 @@ try {
 
   // --- controlled failures: the previous container must come back ---------------------
   const good = state(name);
-  const intact = async (label, promise, expect) => {
+  const cachedBefore = JSON.stringify(await messages(base, topic, token));
+  const intact = async (label, promise, expect, evidence = () => true) => {
     let msg = "";
     try {
       await promise;
@@ -334,13 +335,33 @@ try {
       msg = err.message;
     }
     const now = state(name);
-    const ok = expect.test(msg) && now?.id === good.id && now.running && (await waitForNtfyHealth(base)) && !leftovers() && (await messages(base, topic, token)).length === count;
+    const healthy = await waitForNtfyHealth(base);
+    const health = await http(`${base}/v1/health`);
+    const authenticated = await http(`${base}/${topic}/json?poll=1&since=all`, { token });
+    const anonymous = await http(`${base}/${topic}/json?poll=1`);
+    const anonymousPublish = await http(`${base}/${topic}`, { method: "POST", body: "rollback-anonymous-control" });
+    const unknownToken = await http(`${base}/${topic}/json?poll=1`, { token: `tk_${"x".repeat(29)}` });
+    const cached = await messages(base, topic, token);
+    const ok = expect.test(msg) && now?.id === good.id && now.running && healthy && health.status === 200 && /"healthy":\s*true/.test(health.text) && authenticated.status === 200 && anonymous.status === 403 && anonymousPublish.status === 403 && unknownToken.status === 401 && !leftovers() && cached.length === count && JSON.stringify(cached) === cachedBefore && evidence();
     check(label, ok, msg.replace(base, "<base>"));
   };
   currentStep = "fail-pull";
   await intact("rollback: a failed pull changes nothing", pullAndStartNtfyContainer({ ...opts, image: `binwiederhier/ntfy@sha256:${"0".repeat(64)}` }), /Failed to pull/);
   currentStep = "fail-start";
-  await intact("rollback: a container that cannot start restores the previous one", pullAndStartNtfyContainer({ ...opts, bindAddress: "192.0.2.7" }), /The previous container was restored/);
+  const startup = { parked: false, exit: null, failedId: "" };
+  const failStart = (cmd, args, options) => {
+    if (args[0] !== "run") return logged(cmd, args, options);
+    const parked = state(good.id);
+    startup.parked = !!parked && !parked.running && parked.name.startsWith(`${name}-previous-`) && !state(name);
+    // Use the real image/daemon with an absent executable: Docker creates the replacement but cannot start it.
+    const result = logged(cmd, [...args.slice(0, -2), "--entrypoint", `/cli-ping-qual-${id}-missing`, ...args.slice(-2)], options);
+    const failed = state(name);
+    startup.exit = result.status;
+    startup.failedId = failed && !failed.running && failed.id !== good.id ? failed.id : "";
+    return result;
+  };
+  await intact("rollback: a container that cannot start restores the previous one", pullAndStartNtfyContainer({ ...opts, spawnSyncImpl: failStart }), /Failed to start Docker container.*The previous container was restored/s, () => startup.parked && Number.isInteger(startup.exit) && startup.exit !== 0 && !!startup.failedId && !state(startup.failedId));
+  report.startupFailure = startup;
   currentStep = "fail-health";
   await intact("rollback: a failed health check restores the previous one", pullAndStartNtfyContainer({ ...opts, upstream: false, baseUrl: "not-a-url" }), /did not answer.*The previous container was restored/s);
 

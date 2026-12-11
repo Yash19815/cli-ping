@@ -1,5 +1,7 @@
 # External qualification report: cli-ping 2.0.0
 
+**Real Docker follow-up, 2026-12-11:** all emitted checks passed after replacing the obsolete non-loopback startup-failure trigger with a real missing-entrypoint Docker failure (exit 127). Parking, failed replacement cleanup, original identity, health, authentication and exact cached messages were verified; existing resource inventory was unchanged. See [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md#real-docker-rollback-follow-up) for the recorded run and targeted regressions.
+
 **Current correction, 2026-12-11:** [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md) supersedes historical status below. Owner verified Claude/Codex completion, Codex trust and public ntfy.sh iPhone delivery. Other five integrations lack live lifecycle qualification; Gemini/Copilot detection is not lifecycle evidence. OpenCode's four Windows stub-model runs are implementation-side evidence; delivery remains best effort with a process-tree escape scheduling window. Managed Docker now permits loopback only. Owner has not accepted the ntfy residual risk. Historical statements below describing it as accepted or saying loopback was already the default were incorrect; the wizard and builder previously defaulted to LAN.
 
 This is implementation-side qualification by the developer session (Claude Code, one session, no subagents), run on 2026-12-09 and 2026-12-10. **It is not independent acceptance.** An independent requalification (Codex) is still required, after any accepted contributor changes are merged.

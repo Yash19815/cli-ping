@@ -66,3 +66,19 @@ Targeted release/Docker tests: 38 passed. Final local gate on Windows, Node 26.2
 | `node --check scripts/qualify/docker-live.mjs` | exit 0; no real Docker run |
 
 Tests and package checks used isolated profiles/caches. No new runtime or development dependencies. No live agents, publication, settings changes or existing Docker operations occurred. Backup stash was retained. CI results for the pushed commit must be checked separately from this local gate.
+
+## Real Docker rollback follow-up
+
+The owner reported 32/33 on `e3f420f`: the old `192.0.2.7` failure trigger was rejected by the new loopback policy before Docker could park the original. The harness now keeps `127.0.0.1` and passes a run-specific nonexistent executable through Docker's `--entrypoint` option. Every Docker command still executes against the real daemon and pinned image; no command result or failure is mocked. Production code and exposure restrictions are unchanged.
+
+Fresh live run: December 11, 2026, 05:43:32–05:44:15 UTC; `desktop-linux`, `npipe:////./pipe/dockerDesktopLinuxEngine`, pinned ntfy 2.38.4, linux/amd64. All **34/34** emitted checks passed; harness exit 0 and `ok: true`. This host took the LAN-present branch, which emits two reachability checks instead of the single no-LAN check; no assertion was removed to meet a numeric target.
+
+Evidence for run `cli-ping-qual-84112ce6`:
+
+- Original container `35a272fe4f884c8ab16da5b2dac8dd4b701b1a0387baf2eaf818581059facef1` was stopped and renamed to `cli-ping-qual-84112ce6-previous-1796967831529`. A live inspect immediately before replacement confirmed it was parked and stopped, with the original name vacant.
+- Real `docker run` retained `127.0.0.1:24018:80` and failed with exit **127**: the OCI runtime could not execute `/cli-ping-qual-84112ce6-missing` because it does not exist. Docker created a distinct stopped replacement, `3a81261f63a83b48a69fc314f3cd444f7a988d3474ddd5922845d3a0377e544f`.
+- Rollback removed that failed replacement, renamed the original back, and started the same original ID. Inspect of the failed replacement then reported it absent; no parked name remained.
+- Recovery assertions require healthy HTTP 200 with `healthy: true`, successful authenticated polling with the original token, anonymous read/write HTTP 403, unknown-token HTTP 401, and all four cached message records byte-for-byte equal to their pre-failure JSON snapshot. These stronger assertions also cover failed-pull and failed-health recovery.
+- Cleanup left no run-specific container or volume. All 18 inventory records for pre-existing containers, volumes, networks and contexts matched the baseline (baseline SHA-256 prefix `e0e2469ede464577`). Only disposable qualification resources were removed; existing resources were not mutated.
+
+Relevant targeted regression tests: 29 passed, 0 failed. Script syntax and `git diff --check` passed. No full regression gate, broad audit or live agent qualification was repeated for this harness-only change.
