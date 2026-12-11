@@ -80,7 +80,7 @@ flowchart LR
         npx cli-ping
         ```
 
-    === "From a checkout (2.0.0 before release)"
+    === "From source"
 
         ```sh
         git clone --branch main https://github.com/Yash19815/cli-ping.git
@@ -92,11 +92,11 @@ flowchart LR
 4. Restart your agent sessions. The wizard prints the exact command for each agent.
 
 !!! note "Version"
-    `npx cli-ping` installs the latest **published** version (1.0.3 today). Version 2.0.0 is an unreleased, conditionally accepted candidate and is not on npm yet. To try it now, run it from a checkout.
+    `npx cli-ping` runs the latest published release. Version 2.0.0 was published on December 11, 2026. Use `npx cli-ping@2.0.0` for that exact version.
 
-### Try the 2.0.0 candidate
+### Run from source
 
-Version 2.0.0 is unreleased. To use the reviewed candidate rather than npm 1.0.3:
+To run cli-ping directly from its source repository:
 
 ```sh
 git clone --branch main https://github.com/Yash19815/cli-ping.git
@@ -147,4 +147,4 @@ For anything else, use [`cli-ping notify`](INTEGRATIONS.md). [Agent compatibilit
 
 ## Status
 
-Version **2.0.0** is an unreleased candidate, conditionally accepted within the independently reviewed scope. Remaining deployment and qualification limits are recorded in [targeted remediation](TARGETED_REMEDIATION.md). 1.0.3 is the current npm release. cli-ping is open source under the [MIT License](https://github.com/Yash19815/cli-ping/blob/main/LICENSE). [Report an issue](https://github.com/Yash19815/cli-ping/issues).
+Version **2.0.0** is published on npm with signed provenance and verified package integrity. Remaining deployment and qualification limits are recorded in [targeted remediation](TARGETED_REMEDIATION.md). cli-ping is open source under the [MIT License](https://github.com/Yash19815/cli-ping/blob/main/LICENSE). [Report an issue](https://github.com/Yash19815/cli-ping/issues).

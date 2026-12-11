@@ -16,7 +16,7 @@
 npx cli-ping
 ```
 
-> Testing an unreleased checkout (for example the 2.0.0 candidate before it is on npm)? `npx cli-ping` installs the latest *published* version instead. Run `node bin/cli-ping.mjs` from the checkout, or install the tarball that `npm pack` produces. See [docs/DEMO.md](docs/DEMO.md).
+> Testing an unreleased source checkout? `npx cli-ping` installs the latest *published* version instead. Run `node bin/cli-ping.mjs` from the checkout, or install the tarball that `npm pack` produces. See [docs/DEMO.md](docs/DEMO.md).
 
 - **Zero tokens.** Notifications come from the agents' own lifecycle hooks. cli-ping makes no model call and its hooks print nothing (or an empty JSON object) back to the agent, so it adds no prompt text.
 - **Zero dependencies.** The package uses only Node.js built-ins (Node 20+). It needs no account and runs no background process.
