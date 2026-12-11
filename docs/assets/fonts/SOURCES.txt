@@ -1,0 +1,9 @@
+# Local fonts
+
+The landing page preserves the Stitch references' Inter and JetBrains Mono typography.
+Both unmodified, Latin-subset variable WOFF2 files are distributed under the SIL Open Font License 1.1. The adjacent license files retain the copyright notices.
+
+- Inter, weights 400–700: <https://fonts.google.com/specimen/Inter>
+- JetBrains Mono, weights 400–600: <https://fonts.google.com/specimen/JetBrains+Mono>
+
+Downloaded from Google Fonts on December 11, 2026. Fonts are served locally; visitors make no Google Fonts requests.

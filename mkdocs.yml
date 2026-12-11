@@ -10,6 +10,8 @@ copyright: MIT License · cli-ping contributors
 
 theme:
   name: material
+  custom_dir: overrides
+  font: false
   logo: assets/logo.svg
   favicon: assets/logo.svg
   icon:
@@ -70,12 +72,14 @@ markdown_extensions:
 nav:
   - Home: index.md
   - User guide:
+      - Getting started: guide.md
       - Try it (demo): DEMO.md
       - Configuration: CONFIGURATION.md
       - Agent compatibility: AGENT_COMPATIBILITY.md
       - Custom integrations: INTEGRATIONS.md
       - Privacy: PRIVACY.md
   - Quality and security:
+      - Current remediation and limits: TARGETED_REMEDIATION.md
       - External qualification: EXTERNAL_QUALIFICATION_REPORT.md
       - Security report: SECURITY_REPORT.md
       - Performance: PERFORMANCE_REPORT.md
@@ -92,3 +96,4 @@ exclude_docs: |
   LAUNCH_PLAN.md
   OPEN_SOURCE_IMPACT.md
   AUDIT.md
+  LANDING_PAGE_IMPLEMENTATION.md

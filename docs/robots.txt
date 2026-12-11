@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /cli-ping/
+Sitemap: https://yash19815.github.io/cli-ping/sitemap.xml

@@ -17,6 +17,8 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Added
 
+- 🎨 UI: Stitch-based responsive landing page within the existing MkDocs site, with local fonts, light/dark themes, accessible browser demonstrations, accurate qualification notes and a website validation gate. Documentation navigation and search remain available.
+
 - `cli-ping --doctor` reports each supported agent's effective configuration directory and whether it comes from the default path or an environment variable override.
 
 - `--dry-run` (setup and uninstall), `--doctor`, `config get|set|unset|reset`, `--export`/`--import`, `--history`, and `cli-ping notify` for any CLI ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
