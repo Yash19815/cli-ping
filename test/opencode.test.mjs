@@ -365,7 +365,7 @@ test("R-1: the sender gets the payload in its environment, never in argv, with o
   const p = install(sink.port);
   const out = path.join(p.home, "seen.json");
   fs.writeFileSync(path.join(p.home, ".cli-ping", "notify.mjs"), `import fs from "node:fs";
-fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env.CLI_PING_PAYLOAD }));
+if (process.argv[1].endsWith("notify.mjs")) fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env.CLI_PING_PAYLOAD }));
 `);
   try {
     const secret = `tok-${crypto.randomBytes(12).toString("hex")}`;
@@ -411,14 +411,14 @@ test("R-1: a turn that starts before the previous sender runs keeps both Done al
     sink.close();
     p.cleanup();
   });
-  const id = JSON.stringify(crypto.randomUUID());
-  await runAndExit(p, `const busy = () => send("session.status", { sessionID: ${id}, status: { type: "busy" } });
+  await runAndExit(p, `const id = crypto.randomUUID();
+const busy = () => send("session.status", { sessionID: id, status: { type: "busy" } });
 await busy();
-send("session.idle", { sessionID: ${id} });
+send("session.idle", { sessionID: id });
 await sleep(5);
 await busy(); // queued prompt: the next turn starts at once
 await sleep(1500);
-send("session.idle", { sessionID: ${id} });`);
+send("session.idle", { sessionID: id });`);
   const reasons = () => p.history().map((h) => h.reason).sort();
   await waitFor(() => `two Done deliveries, got ${reasons()}`, () => reasons().length === 2);
   assert.deepEqual(reasons(), ["sent", "sent"]);
