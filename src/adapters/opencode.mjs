@@ -41,6 +41,10 @@ const V2_EVENTS = ${JSON.stringify(OPENCODE_V2_EVENTS)};
 
 const failedV1 = new Set();
 
+// Loaded with the plugin, so a finished turn can be ended without waiting.
+let runtime;
+import(NOTIFY_MODULE).then((module) => (runtime = module)).catch(() => {});
+
 async function inProcess(event, payload) {
   try {
     const { notifyEvent } = await import(NOTIFY_MODULE);
@@ -70,6 +74,14 @@ function handOff(event, payload) {
 
 // Start only writes a timer file. Doing it here keeps it ahead of the same turn's Done.
 async function dispatch(event, payload) {
+  // The sender runs later, so the turn is ended now: the next one gets its own timer.
+  if (event === "Done" || event === "Error") {
+    try {
+      if (runtime?.endTurn) payload = { ...payload, turn_started_ms: runtime.endTurn("OpenCode", payload) };
+    } catch {
+      // The sender ends it instead.
+    }
+  }
   if (event !== "Start" && handOff(event, payload)) return;
   await inProcess(event, payload);
 }

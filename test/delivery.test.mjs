@@ -239,3 +239,28 @@ test("--payload-env reads CLI_PING_PAYLOAD, and only with that flag", async () =
     else process.env.CLI_PING_PAYLOAD = saved;
   }
 });
+
+test("a duplicate is suppressed when a concurrent sender started slightly later or has not written its claim yet", async () => {
+  const { notifyEvent, sessionKey, eventIdentity, normalizeEvent, getStateDir } = await import("../src/notify-runtime.mjs");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-race-"));
+  try {
+    fs.mkdirSync(path.join(home, ".cli-ping"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".cli-ping", "config.json"), JSON.stringify({ version: 2, endpoint: "http://127.0.0.1:9/t", minSeconds: 0 }));
+    const state = getStateDir(home);
+    fs.mkdirSync(state, { recursive: true });
+    const payload = { session_id: "race-41", request_id: "r-9" };
+    const nowMs = Date.now();
+    const base = `${sessionKey("opencode", payload.session_id)}.${eventIdentity(normalizeEvent("Input", payload), payload, null)}`;
+    let sends = 0;
+    const run = () => notifyEvent({ agent: "OpenCode", event: "Input", payload, homeDir: home, nowMs, fetchImpl: async () => (sends++, { ok: true, status: 200 }) });
+    for (const [suffix, content] of [["inflight", String(nowMs + 40)], ["inflight", ""], ["sent", String(nowMs + 40)]]) {
+      const marker = path.join(state, `${base}.${suffix}`);
+      fs.writeFileSync(marker, content);
+      assert.equal((await run()).reason, "duplicate", `${suffix} marker ${JSON.stringify(content)}`);
+      fs.rmSync(marker);
+    }
+    assert.equal(sends, 0);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

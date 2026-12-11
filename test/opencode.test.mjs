@@ -221,7 +221,7 @@ test("OpenCode adapter installs under $XDG_CONFIG_HOME/opencode, never OPENCODE_
 const listen = (server) => new Promise((r) => server.listen(0, "127.0.0.1", () => r(server.address().port)));
 async function waitFor(what, ok, ms = 8000) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) if (ok()) return;
-  assert.fail(`timed out waiting for ${what}`);
+  assert.fail(`timed out waiting for ${typeof what === "function" ? what() : what}`);
 }
 
 // A ntfy stand-in that answers after delayMs (null: never) and notes when it answered.
@@ -346,7 +346,7 @@ test("R-1: duplicate events collapse, later turns and distinct requests are each
   send("session.idle", { sessionID: ${id} });
   await sleep(1200);
 }`);
-    await waitFor("four pushes", () => p.history().filter((h) => h.sent).length === 4);
+    await waitFor(() => `four pushes, got ${JSON.stringify(p.history().map((h) => `${h.event}:${h.reason}`))}`, () => p.history().filter((h) => h.sent).length === 4);
     assert.deepEqual(p.history().filter((h) => h.sent).map((h) => h.event).sort(), ["done", "done", "input", "input"]);
     assert.equal(sink.pushes.length, 4);
     await runAndExit(quick, `await send("session.status", { sessionID: ${id}, status: { type: "busy" } });\nsend("session.idle", { sessionID: ${id} });`);
@@ -401,4 +401,25 @@ setInterval(() => {}, 1000);
   await waitFor("the request", () => sink.pushes.length === 1);
   spawnSync("taskkill", ["/pid", String(host.pid), "/T", "/F"], { stdio: "ignore" });
   await waitFor("history", () => p.history().some((h) => h.event === "done" && h.reason === "sent"));
+});
+
+// The sender starts a few hundred ms after its event (much more on a loaded machine).
+test("R-1: a turn that starts before the previous sender runs keeps both Done alerts", async (t) => {
+  const sink = await ntfy();
+  const p = install(sink.port);
+  t.after(() => {
+    sink.close();
+    p.cleanup();
+  });
+  const id = JSON.stringify(crypto.randomUUID());
+  await runAndExit(p, `const busy = () => send("session.status", { sessionID: ${id}, status: { type: "busy" } });
+await busy();
+send("session.idle", { sessionID: ${id} });
+await sleep(5);
+await busy(); // queued prompt: the next turn starts at once
+await sleep(1500);
+send("session.idle", { sessionID: ${id} });`);
+  const reasons = () => p.history().map((h) => h.reason).sort();
+  await waitFor(() => `two Done deliveries, got ${reasons()}`, () => reasons().length === 2);
+  assert.deepEqual(reasons(), ["sent", "sent"]);
 });

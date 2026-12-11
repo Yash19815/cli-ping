@@ -423,6 +423,16 @@ function claimTimer(timerFile, lastFile) {
   return readMs(lastFile);
 }
 
+/**
+ * End the running turn when its event happens, for a sender that runs later:
+ * the next turn may already have started by then. Pass the result to that
+ * sender as `turn_started_ms`.
+ */
+export function endTurn(agent, payload, homeDir) {
+  const base = path.join(getStateDir(homeDir), sessionKey(agentIdFor(sanitizeAgentName(agent)), extractSessionId(payload)));
+  return claimTimer(`${base}.timer`, `${base}.last`) ?? readMs(`${base}.last`);
+}
+
 // Upstream ids that tell one request or turn from another (any agent).
 const REQUEST_ID_KEYS = ["request_id", "tool_use_id", "permission_id", "approval_id", "call_id", "turn_id", "turn-id"];
 
@@ -446,7 +456,8 @@ export function eventIdentity(ev, data, turnStart) {
 /** True when `marker` records a decision for this identity within the window. */
 function decidedRecently(marker, nowMs, windowMs) {
   const at = readMs(marker);
-  return at !== null && nowMs >= at && nowMs - at < windowMs;
+  // Either direction: a concurrent sender can hold a slightly later clock reading.
+  return at !== null && Math.abs(nowMs - at) < windowMs;
 }
 
 /** Exclusive in-flight claim; a claim older than `staleMs` is taken over. */
@@ -457,9 +468,10 @@ function claimInflight(file, nowMs, staleMs) {
       return true;
     } catch (err) {
       if (err.code !== "EEXIST") return true; // state dir unusable: deliver rather than drop
-      const at = readMs(file);
-      if (at !== null && nowMs >= at && nowMs - at < staleMs) return false;
       try {
+        // Empty means another sender created it and has not written the time yet.
+        const at = readMs(file) || fs.statSync(file).mtimeMs;
+        if (Math.abs(nowMs - at) < staleMs) return false;
         fs.unlinkSync(file);
       } catch {
         // Another process took it over.
@@ -711,7 +723,11 @@ export async function notifyEvent({
 
   // Completion ends the turn; a repeated completion or a late input uses the ended turn's start.
   let turnStart;
-  if (ev.kind === "done" || ev.kind === "error") turnStart = claimTimer(timerFile, lastFile) ?? readMs(lastFile);
+  if (ev.kind === "done" || ev.kind === "error") {
+    // `turn_started_ms` present (even null): the caller already ended the turn, see endTurn().
+    if (isObj(data) && "turn_started_ms" in data) turnStart = Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null;
+    else turnStart = claimTimer(timerFile, lastFile) ?? readMs(lastFile);
+  }
   else turnStart = readMs(timerFile) ?? readMs(lastFile);
   let durationMs;
   if (ev.kind !== "input" && turnStart !== null && nowMs >= turnStart) durationMs = nowMs - turnStart;
