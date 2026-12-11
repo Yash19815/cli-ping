@@ -66,6 +66,8 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Fixed (external qualification, 2026-12-10)
 
+- OpenCode: notifications are no longer lost when `opencode run` exits before a slow server answers. The plugin hands each send to a short-lived Node process that outlives OpenCode for at most the delivery timeout. Run setup again to update an installed plugin.
+
 - Setup: Ctrl+C at a prompt now cancels setup (exit 130) with nothing written. Before, the prompt fell back to its default and setup wrote hooks for a run the user had cancelled.
 - Docker: replacing a container on the same port no longer fails on Docker Desktop, which frees the old port up to a second after `docker stop`. Rollback waits the same way before it restarts the previous container.
 - Docker: volumes are named after the container (`<name>-cache`, `<name>-auth`), so a second container never mounts another one's data. The default name keeps the 1.x volume names.

@@ -109,10 +109,11 @@ const listen = (handler) =>
 const pushes = [];
 let sinkDelayMs = 0; // simulates a slow ntfy server for one turn
 const sink = await listen((req, res, body) => {
-  pushes.push({ title: String(req.headers.title || ""), priority: String(req.headers.priority || ""), tags: String(req.headers.tags || ""), body });
+  const push = { title: String(req.headers.title || ""), priority: String(req.headers.priority || ""), tags: String(req.headers.tags || ""), body };
+  pushes.push(push);
   setTimeout(() => {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end('{"id":"qualification"}');
+    res.end('{"id":"qualification"}', () => (push.answeredAt = Date.now()));
   }, sinkDelayMs);
 });
 const sinkUrl = `http://127.0.0.1:${sink.address().port}`;
@@ -192,6 +193,8 @@ function opencode(args, timeoutMs = 90000) {
     let timedOut = false;
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
+    let exitedAt = 0;
+    child.on("exit", () => (exitedAt = Date.now()));
     const timer = setTimeout(() => {
       timedOut = true;
       if (process.platform === "win32") killTree(child.pid);
@@ -199,7 +202,7 @@ function opencode(args, timeoutMs = 90000) {
     }, timeoutMs);
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ code, timedOut, ms: Date.now() - t0, out: out.slice(-2000), err: err.slice(-2000) });
+      resolve({ code, timedOut, exitedAt, ms: Date.now() - t0, out: out.slice(-2000), err: err.slice(-2000) });
     });
   });
 }
@@ -210,7 +213,7 @@ async function turn(name, prompt, extraArgs = [], timeoutMs = 90000) {
   const h0 = history().length;
   const e0 = recorded().length;
   const run = await opencode(["run", ...extraArgs, prompt], timeoutMs);
-  await sleep(2500); // in-flight sends finish after the turn
+  await sleep(2500 + sinkDelayMs); // detached senders finish after the turn
   const events = recorded().slice(e0);
   const idle = events.find((e) => e.type === "session.idle" || (e.type === "session.status" && /"idle"/.test(e.props || "")));
   const exit = events.find((e) => e.type === "<process-exit>");
@@ -220,6 +223,7 @@ async function turn(name, prompt, extraArgs = [], timeoutMs = 90000) {
     logTail: run.code === 0 ? [] : logTail(),
     name,
     exit: run.code,
+    exitedAt: run.exitedAt,
     timedOut: run.timedOut,
     ms: run.ms,
     pushes: pushes.slice(p0),
@@ -323,8 +327,8 @@ try {
   report.turns.push(slow);
   sinkDelayMs = 0;
   check(
-    "slow endpoint (2 s response): the agent keeps running until the Done send completes",
-    slow.exit === 0 && slow.history.some((h) => h.event === "done" && h.reason === "sent"),
+    "slow endpoint (2 s response): the Done send completes after the agent has exited",
+    slow.exit === 0 && slow.history.some((h) => h.event === "done" && h.reason === "sent") && slow.pushes.some((p) => p.body.startsWith("Task finished") && p.answeredAt > slow.exitedAt),
     `exit ${slow.exit}, idle->exit ${slow.idleToExitMs} ms, ${JSON.stringify(slow.history)}`
   );
 
@@ -336,6 +340,13 @@ try {
     down.exit === 0 && !down.timedOut && down.ms < 30000,
     `exit ${down.exit}, ${down.ms} ms, ${JSON.stringify(down.history.map((h) => h.reason))}`
   );
+
+  const mark = path.basename(root);
+  const left =
+    process.platform === "win32"
+      ? spawnSync("powershell", ["-NoProfile", "-Command", `@(Get-CimInstance Win32_Process -Filter "name='node.exe'" | Where-Object CommandLine -like '*${mark}*notify.mjs*').Count`], { encoding: "utf8" }).stdout.trim()
+      : String(spawnSync("ps", ["-eo", "args"], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes(mark) && l.includes("notify.mjs")).length);
+  check("no orphans: no notification sender is still running", left === "0", `${left} left`);
 
   const re = cliPing("--yes", "--agents", "opencode", "--server", sinkUrl, "--min-seconds", "0");
   check("reinstall: idempotent (plugin bytes unchanged)", re.status === 0 && sha(pluginFile) === installed, `exit ${re.status}`);

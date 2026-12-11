@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
+import net from "node:net";
+import crypto from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { OPENCODE_V2_EVENTS, buildOpenCodePluginSource } from "../src/adapters/opencode.mjs";
 import { CLI_ADAPTERS } from "../src/adapters/index.mjs";
@@ -20,7 +24,8 @@ async function loadPlugin() {
   const file = path.join(home, ".config", "opencode", "plugins", "cli-ping.js");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(path.join(path.dirname(file), "package.json"), '{"type":"module"}');
-  fs.writeFileSync(file, buildOpenCodePluginSource(runner));
+  // No Node path: the in-process fallback, so the stub runtime records in this process.
+  fs.writeFileSync(file, buildOpenCodePluginSource(runner, ""));
   const mod = await import(pathToFileURL(file).href);
   const calls = () => (globalThis[key] || []).map((c) => [c.event, c.payload.session_id, c.payload.request_id ?? ""]);
   const inputMessages = () => (globalThis[key] || []).filter((c) => c.event === "Input").map((c) => c.payload.message);
@@ -209,4 +214,191 @@ test("OpenCode adapter installs under $XDG_CONFIG_HOME/opencode, never OPENCODE_
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+// --- R-1: "opencode run" exits right after the turn ---------------------------
+
+const listen = (server) => new Promise((r) => server.listen(0, "127.0.0.1", () => r(server.address().port)));
+async function waitFor(what, ok, ms = 8000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) if (ok()) return;
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+// A ntfy stand-in that answers after delayMs (null: never) and notes when it answered.
+async function ntfy(delayMs = 0) {
+  const pushes = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      const push = { body, answered: false, closed: false };
+      pushes.push(push);
+      res.on("close", () => (push.closed = true));
+      if (delayMs !== null) setTimeout(() => res.end("{}", () => (push.answered = true)), delayMs);
+    });
+  });
+  const port = await listen(server);
+  return { port, pushes, close: () => { server.closeAllConnections(); server.close(); } };
+}
+
+// The real plugin and the real runtime, installed the way setup does it.
+function install(port, config = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli ping #run-"));
+  const dir = path.join(home, ".cli-ping");
+  fs.mkdirSync(dir, { recursive: true });
+  const runner = path.join(dir, "notify.mjs");
+  fs.copyFileSync("src/notify-runtime.mjs", runner);
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ version: 2, endpoint: `http://127.0.0.1:${port}/t`, minSeconds: 0, history: { enabled: true }, ...config }));
+  const plugin = path.join(home, "cli-ping.mjs");
+  fs.writeFileSync(plugin, buildOpenCodePluginSource(runner));
+  const history = () => {
+    try {
+      return fs.readFileSync(path.join(dir, "state", "history.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    } catch {
+      return [];
+    }
+  };
+  return { home, plugin, history, cleanup: () => fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }) };
+}
+
+// Stands in for "opencode run": hands events to the plugin without awaiting them, then exits at once.
+async function runAndExit(p, body) {
+  const driver = path.join(p.home, `driver-${crypto.randomBytes(4).toString("hex")}.mjs`);
+  fs.writeFileSync(driver, `import plugin from ${JSON.stringify(pathToFileURL(p.plugin).href)};
+const hooks = await plugin.server();
+const send = (type, properties) => hooks.event({ event: { type, properties } });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+${body}
+process.exit(0);
+`);
+  const code = await new Promise((r) => spawn(process.execPath, [driver], { stdio: "inherit" }).on("close", r));
+  assert.equal(code, 0);
+}
+
+test("R-1: V1 Done is delivered and recorded after the agent process has exited (slow response)", async () => {
+  const sink = await ntfy(1500);
+  const p = install(sink.port);
+  try {
+    const id = JSON.stringify(crypto.randomUUID());
+    await runAndExit(p, `await send("session.status", { sessionID: ${id}, status: { type: "busy" } });\nsend("session.idle", { sessionID: ${id} });`);
+    assert.ok(!sink.pushes.some((x) => x.answered), "the agent exited before the server answered");
+    await waitFor("history", () => p.history().some((h) => h.event === "done" && h.reason === "sent"));
+    assert.equal(sink.pushes.length, 1);
+  } finally {
+    sink.close();
+    p.cleanup();
+  }
+});
+
+test("R-1: V2 Error survives exit while the connection is still being established", async () => {
+  const sink = await ntfy();
+  // Nothing is forwarded for a second: a slow handshake as the sender sees it.
+  const proxy = net.createServer((c) => {
+    c.on("error", () => {});
+    setTimeout(() => c.pipe(net.connect(sink.port, "127.0.0.1").on("error", () => c.destroy())).pipe(c), 1000);
+  });
+  const p = install(await listen(proxy));
+  try {
+    const sessionID = crypto.randomUUID();
+    await runAndExit(p, `await new Promise(() => plugin.setup({ event: { subscribe: async function* () {
+  yield { type: "session.execution.failed", data: { sessionID: ${JSON.stringify(sessionID)}, error: { type: "provider", message: "x" } } };
+  process.exit(0);
+} } }));`);
+    assert.equal(sink.pushes.length, 0, "the agent exited before the request got through");
+    await waitFor("history", () => p.history().some((h) => h.event === "error" && h.reason === "sent"));
+  } finally {
+    proxy.close();
+    sink.close();
+    p.cleanup();
+  }
+});
+
+test("R-1: dead or silent endpoints end the sender within the delivery timeout", async (t) => {
+  const dead = await ntfy();
+  dead.close();
+  const silent = await ntfy(null);
+  t.after(() => silent.close());
+  for (const [port, category] of [[dead.port, "network"], [silent.port, "timeout"]]) {
+    const p = install(port, { timeoutMs: 1500, retries: 0 });
+    try {
+      await runAndExit(p, `send("session.idle", { sessionID: "s-${port}" });`);
+      await waitFor("history", () => p.history().some((h) => h.reason === "delivery_failed"));
+      const status = JSON.parse(fs.readFileSync(path.join(p.home, ".cli-ping", "state", "status.json"), "utf8"));
+      assert.equal(status.lastError.category, category);
+    } finally {
+      p.cleanup();
+    }
+  }
+  await waitFor("the silent request to be abandoned", () => silent.pushes.every((x) => x.closed));
+});
+
+test("R-1: duplicate events collapse, later turns and distinct requests are each delivered, short turns stay filtered", async () => {
+  const sink = await ntfy(300);
+  const p = install(sink.port);
+  const quick = install(sink.port, { minSeconds: 3600 });
+  try {
+    const id = JSON.stringify(crypto.randomUUID());
+    await runAndExit(p, `for (const turn of [1, 2]) {
+  await send("session.status", { sessionID: ${id}, status: { type: "busy" } });
+  send("permission.asked", { id: "req-" + turn, sessionID: ${id}, permission: "bash" });
+  send("permission.asked", { id: "req-" + turn, sessionID: ${id}, permission: "bash" });
+  await sleep(1200);
+  send("session.idle", { sessionID: ${id} });
+  await sleep(1200);
+}`);
+    await waitFor("four pushes", () => p.history().filter((h) => h.sent).length === 4);
+    assert.deepEqual(p.history().filter((h) => h.sent).map((h) => h.event).sort(), ["done", "done", "input", "input"]);
+    assert.equal(sink.pushes.length, 4);
+    await runAndExit(quick, `await send("session.status", { sessionID: ${id}, status: { type: "busy" } });\nsend("session.idle", { sessionID: ${id} });`);
+    await waitFor("the filtered turn", () => quick.history().some((h) => h.reason === "below_min_duration"));
+    assert.equal(sink.pushes.length, 4);
+  } finally {
+    sink.close();
+    p.cleanup();
+    quick.cleanup();
+  }
+});
+
+// Not stdin: live OpenCode (Bun) exits before a piped payload is flushed to the child.
+test("R-1: the sender gets the payload in its environment, never in argv, with oversized messages capped", async () => {
+  const sink = await ntfy();
+  const p = install(sink.port);
+  const out = path.join(p.home, "seen.json");
+  fs.writeFileSync(path.join(p.home, ".cli-ping", "notify.mjs"), `import fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env.CLI_PING_PAYLOAD }));
+`);
+  try {
+    const secret = `tok-${crypto.randomBytes(12).toString("hex")}`;
+    await runAndExit(p, `send("session.error", { sessionID: "sess-${secret}", error: { name: "APIError", data: { message: "${secret}".repeat(20000) } } });`);
+    await waitFor("the sender", () => fs.existsSync(out) && fs.statSync(out).size > 0);
+    const seen = JSON.parse(fs.readFileSync(out, "utf8"));
+    assert.deepEqual(seen.argv, ["--agent", "OpenCode", "--event", "Error", "--payload-env", "--detach"]);
+    const payload = JSON.parse(seen.env);
+    assert.equal(payload.session_id, `sess-${secret}`);
+    assert.equal(payload.message.length, 4096);
+  } finally {
+    sink.close();
+    p.cleanup();
+  }
+});
+
+// Live @opencode/cli 2.4.5 and 2.5.0 kill their process tree when "run" ends, detached children included.
+test("R-1: the sender survives the agent killing its whole process tree", { skip: process.platform !== "win32" }, async (t) => {
+  const sink = await ntfy(2000);
+  const p = install(sink.port);
+  const driver = path.join(p.home, "host.mjs");
+  fs.writeFileSync(driver, `import plugin from ${JSON.stringify(pathToFileURL(p.plugin).href)};
+const hooks = await plugin.server();
+hooks.event({ event: { type: "session.idle", properties: { sessionID: "tree-${sink.port}" } } });
+setInterval(() => {}, 1000);
+`);
+  const host = spawn(process.execPath, [driver], { stdio: "ignore" });
+  t.after(() => {
+    host.kill();
+    sink.close();
+    p.cleanup();
+  });
+  await waitFor("the request", () => sink.pushes.length === 1);
+  spawnSync("taskkill", ["/pid", String(host.pid), "/T", "/F"], { stdio: "ignore" });
+  await waitFor("history", () => p.history().some((h) => h.event === "done" && h.reason === "sent"));
 });

@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const CONFIG_VERSION = 2;
@@ -800,7 +801,7 @@ export function safeJsonParse(raw) {
 }
 
 export function parseCliArgs(argv) {
-  const result = { agent: "AI Agent", event: "done", payload: "", jsonStdout: false, session: "", message: "" };
+  const result = { agent: "AI Agent", event: "done", payload: "", jsonStdout: false, detach: false, session: "", message: "" };
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -808,9 +809,12 @@ export function parseCliArgs(argv) {
     if (arg === "--agent") result.agent = next();
     else if (arg === "--event") result.event = next();
     else if (arg === "--payload") result.payload = next();
+    // Used by the OpenCode plugin: the payload stays out of the command line.
+    else if (arg === "--payload-env") result.payload = process.env.CLI_PING_PAYLOAD || "";
     else if (arg === "--session") result.session = next();
     else if (arg === "--message") result.message = next();
     else if (arg === "--json-stdout") result.jsonStdout = true;
+    else if (arg === "--detach") result.detach = true;
     else if (!arg.startsWith("-")) positional.push(arg);
   }
   // Codex `notify` passes the JSON payload as the last positional argument.
@@ -855,8 +859,25 @@ async function readStdinSafe(timeoutMs = 1000, maxBytes = 1024 * 1024) {
   });
 }
 
+/**
+ * Run this script again outside the caller's process tree. "opencode run" (V2)
+ * kills its tree on exit, detached children included; once this process has
+ * exited, its own child is no longer part of that tree. False if not started.
+ */
+function respawnDetached(argv) {
+  try {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv.filter((a) => a !== "--detach")], { detached: true, stdio: "ignore", windowsHide: true });
+    child.on("error", () => {});
+    child.unref();
+    return Boolean(child.pid);
+  } catch {
+    return false;
+  }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const args = parseCliArgs(argv);
+  if (args.detach && respawnDetached(argv)) return;
   try {
     const stdinText = args.payload ? "" : await readStdinSafe();
     const result = await notifyEvent({ agent: args.agent, event: args.event, payload: buildPayload(args, stdinText) });

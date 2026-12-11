@@ -226,3 +226,16 @@ test("IR-14: no sleep after the final attempt for 429 or 5xx (retries 0, 1, 2)",
     }
   }
 });
+
+test("--payload-env reads CLI_PING_PAYLOAD, and only with that flag", async () => {
+  const { parseCliArgs, buildPayload } = await import("../src/notify-runtime.mjs");
+  const saved = process.env.CLI_PING_PAYLOAD;
+  process.env.CLI_PING_PAYLOAD = '{"session_id":"from-env-7f3"}';
+  try {
+    assert.equal(buildPayload(parseCliArgs(["--payload-env"]), "").session_id, "from-env-7f3");
+    assert.equal(buildPayload(parseCliArgs([]), "").session_id, undefined);
+  } finally {
+    if (saved === undefined) delete process.env.CLI_PING_PAYLOAD;
+    else process.env.CLI_PING_PAYLOAD = saved;
+  }
+});

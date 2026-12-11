@@ -20,26 +20,58 @@ import { MANAGED_MARKER, agentDir, defineAdapter, planManagedFile, planRemoveMan
 // session.idle at all, and a failed step can be retried, so only the execution
 // events end a turn. Permission events carry `action` (V2) / `permission` (V1);
 // only that name is passed on as detail, never the command or path.
+// "opencode run" exits ~100 ms after a turn and does not await plugins, so a
+// request made inside OpenCode is cut off on a slow link. Whatever sends is
+// handed to a short-lived detached Node process (the one that ran setup).
 export const OPENCODE_V2_EVENTS = ["session.execution.started", "session.execution.succeeded", "session.execution.failed", "permission.asked"];
 
 const configDir = (home) => path.join(agentDir(home, "XDG_CONFIG_HOME", [".config"]), "opencode");
 const targetPath = (home) => path.join(configDir(home), "plugins", "cli-ping.js");
 
-export function buildOpenCodePluginSource(notifyScriptPath) {
+export function buildOpenCodePluginSource(notifyScriptPath, nodePath = process.execPath) {
   const moduleUrl = pathToFileURL(notifyScriptPath).href;
   return `// ${MANAGED_MARKER} (zero-token ntfy push notifications). Remove with: cli-ping --uninstall
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+
 const NOTIFY_MODULE = ${JSON.stringify(moduleUrl)};
+const NOTIFY_SCRIPT = ${JSON.stringify(notifyScriptPath)};
+const NODE = ${JSON.stringify(nodePath)};
 const V2_EVENTS = ${JSON.stringify(OPENCODE_V2_EVENTS)};
 
 const failedV1 = new Set();
 
-async function dispatch(event, payload) {
+async function inProcess(event, payload) {
   try {
     const { notifyEvent } = await import(NOTIFY_MODULE);
     await notifyEvent({ agent: "OpenCode", event, payload });
   } catch {
     // Keep OpenCode execution non-blocking
   }
+}
+
+// The payload goes in the child's environment: never argv, and not stdin, which
+// OpenCode's Bun runtime drops if it exits before the pipe is flushed (seen live
+// on 1.3.17 and 2.5.0). The sender ends by itself within the delivery timeout. Returns false when it cannot be started.
+function handOff(event, payload) {
+  try {
+    if (!NODE || !fs.existsSync(NODE)) return false;
+    // Capped to stay well under the environment variable size limit.
+    const data = JSON.stringify(payload, (_key, value) => (typeof value === "string" ? value.slice(0, 4096) : value));
+    const env = { ...process.env, CLI_PING_PAYLOAD: data };
+    const child = spawn(NODE, [NOTIFY_SCRIPT, "--agent", "OpenCode", "--event", event, "--payload-env", "--detach"], { detached: true, stdio: "ignore", windowsHide: true, env });
+    child.on("error", () => inProcess(event, payload));
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Start only writes a timer file. Doing it here keeps it ahead of the same turn's Done.
+async function dispatch(event, payload) {
+  if (event !== "Start" && handOff(event, payload)) return;
+  await inProcess(event, payload);
 }
 
 // V1: { type, properties }, delivered to the server() hook.
