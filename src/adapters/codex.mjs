@@ -36,6 +36,7 @@ export default defineAdapter({
   id: "codex",
   name: "OpenAI Codex CLI",
   configDisplay: "~/.codex/hooks.json (or $CODEX_HOME)",
+  configDirEnv: "CODEX_HOME",
   // Codex runs a new or changed non-managed hook only after the user trusts it; cli-ping never bypasses that.
   reloadHint: "Run `/quit`, then `codex resume --last`, then open `/hooks` and trust the cli-ping hooks (Codex skips new or changed hooks until you do)",
   binaries: ["codex"],

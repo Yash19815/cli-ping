@@ -145,6 +145,7 @@ test(
       fs.mkdirSync(path.join(h, ".cli-ping", "state"));
       fs.writeFileSync(path.join(h, ".cli-ping", "state", "status.json"), JSON.stringify({ lastError: { at: "2026-01-02", agent: "claude", category: "timeout" } }));
       r = await runDoctor(h, { offline: true, print: true });
+      assert.ok(r.some((x) => x.area === "Claude Code" && /Config directory: .* \(default\)/.test(x.message)));
       assert.deepEqual(r.filter((x) => x.area === "runner").map((x) => x.level), ["ok"]);
       assert.ok(r.some((x) => x.area === "delivery" && x.level === "warn" && /timeout/.test(x.message)));
       assert.ok(r.some((x) => x.area === "server" && x.level === "info"));
@@ -155,6 +156,27 @@ test(
       r = await runDoctor(h, { fetchImpl: down, print: false });
       assert.ok(r.some((x) => x.area === "server" && x.level === "fail" && /ECONNREFUSED/.test(x.message)));
     } finally {
+      fs.rmSync(h, { recursive: true, force: true });
+    }
+  })
+);
+
+test(
+  "doctor reports an overridden agent config directory",
+  withExitCode(async () => {
+    const h = home();
+    const override = path.join(h, "custom-codex");
+    const previousCodexHome = process.env.CODEX_HOME;
+    try {
+      process.env.CODEX_HOME = override;
+      const results = await runDoctor(h, { offline: true, print: false });
+      assert.ok(results.some((result) =>
+        result.area === "OpenAI Codex CLI" &&
+        result.message === `Config directory: ${override} ($CODEX_HOME)`
+      ));
+    } finally {
+      if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = previousCodexHome;
       fs.rmSync(h, { recursive: true, force: true });
     }
   })

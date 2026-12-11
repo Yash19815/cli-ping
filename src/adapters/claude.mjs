@@ -29,6 +29,7 @@ export default defineAdapter({
   id: "claude",
   name: "Claude Code",
   configDisplay: "~/.claude/settings.json (or $CLAUDE_CONFIG_DIR)",
+  configDirEnv: "CLAUDE_CONFIG_DIR",
   reloadHint: "Run `/exit`, then `claude --continue`",
   binaries: ["claude"],
   configDir,

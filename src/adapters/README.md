@@ -34,6 +34,8 @@ export default {
   id: "claude",                          // stable key, stored in config.json "agents"
   name: "Claude Code",                   // passed as --agent, shown as push title prefix
   configDisplay: "~/.claude/settings.json",
+  configDirEnv: "CLAUDE_CONFIG_DIR",      // optional override used in doctor diagnostics
+  configDirInfo(homeDir) {},               // { path, source }, resolved by this adapter
   reloadHint: "Run `/exit`, then `claude --continue`",
   targetPath(homeDir) {},                // absolute path of the file this adapter writes
   isConfigured(homeDir) {},              // true if a cli-ping hook is present

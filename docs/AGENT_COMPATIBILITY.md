@@ -83,7 +83,7 @@ Claude Code offers `async: true`, but async hooks are killed in non-interactive 
 - The file is `$COPILOT_HOME/hooks/cli-ping.json`, by default `~/.copilot/hooks/cli-ping.json` (`{version: 1, hooks: {...}}`), which has both `bash` and `powershell` commands and `timeoutSec: 20`.
 - 1.x used `sessionEnd`, which fires only when the CLI exits. 2.0 uses `agentStop` (per turn) and removes the old entry.
 - `errorOccurred` with `recoverable: true` is ignored. Notification types `agent_idle`, `agent_completed` and `shell_*completed` are ignored to avoid duplicates.
-- `COPILOT_HOME` (and `CODEX_HOME`) are honoured by setup, `--status`, `--doctor` and `--uninstall` since the remediation for IR-07. `--doctor` shows the resolved path but does not yet say which variable selected it (tracked in issue #4).
+- All supported agent config directory overrides are honoured by setup, `--status`, `--doctor` and `--uninstall`. `--doctor` reports each agent's effective config directory and whether it came from the default or its override variable. The displayed directory comes from the same adapter resolver used by setup.
 
 ### Cursor CLI — <https://cursor.com/docs/agent/hooks> (the page redirected to docs.grok.com during research)
 

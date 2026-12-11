@@ -264,6 +264,15 @@ export function defineAdapter(spec) {
   const configDir = (home) => spec.configDir(getHomeDir(home));
   const adapter = {
     ...spec,
+    configDirInfo(homeDir) {
+      const home = getHomeDir(homeDir);
+      const envVars = Array.isArray(spec.configDirEnv) ? spec.configDirEnv : spec.configDirEnv ? [spec.configDirEnv] : [];
+      const envVar = envVars.find((name) => process.env[name]);
+      return {
+        path: configDir(home),
+        source: envVar ? `$${envVar}` : "default",
+      };
+    },
     detectDetail(homeDir, envPath) {
       const home = getHomeDir(homeDir);
       return detectByBinaryOrDir(spec.binaries, configDir(home), () => adapter.isConfigured(home), envPath);
