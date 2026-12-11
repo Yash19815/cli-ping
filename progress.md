@@ -43,7 +43,7 @@ Independent audit of `9b03d8f`: **NOT READY** (20 findings, 12 blockers). Remedi
 
 ## Maintainer actions (manual)
 
-**Update 2026-12-11:** PR #7 is merged into the branch. R-1 is fixed (`737c8b1`), so "decide on R-1" below is done, and "PR #7 needs review and a rebase" is done. Owner commands for the security settings, the container and the manual tests are in [docs/EXTERNAL_QUALIFICATION_REPORT.md](docs/EXTERNAL_QUALIFICATION_REPORT.md) §4.2 and §10. Next: manual tests, settings, then independent requalification of the head of the branch.
+**Update 2026-12-11:** PR #7 is merged into the branch. R-1 is fixed (`737c8b1`, races in `e32d494`), so "decide on R-1" below is done, and "PR #7 needs review and a rebase" is done. Owner commands for the security settings, the container and the manual tests are in [docs/EXTERNAL_QUALIFICATION_REPORT.md](docs/EXTERNAL_QUALIFICATION_REPORT.md) §4.2 and §10. Next: manual tests, settings, then independent requalification of the head of the branch.
 
 **Update 2026-12-10:** see [docs/EXTERNAL_QUALIFICATION_REPORT.md](docs/EXTERNAL_QUALIFICATION_REPORT.md).
 

@@ -5,7 +5,7 @@ This is implementation-side qualification by the developer session (Claude Code,
 | | |
 | :--- | :--- |
 | Starting commit | `df615b58fa1844c401b9b67b0f4093e3069c2337` (CI 23/23 green) |
-| Last code commit | `c7cb479` (2026-12-11); documentation commits follow it |
+| Last code commit | `e32d494` (2026-12-11); documentation commits follow it |
 | Branch / PR | `feat/production-readiness`, draft PR #6 to `main` (not merged, no tag, nothing published) |
 
 ## 1. Environment
@@ -87,7 +87,7 @@ OpenCode was run with a local OpenAI-compatible stub model (SSE, zero tokens) an
 | Qoder CLI | not installed | — | BLOCKED (MOCK + SOURCE VERIFIED) | — | — | — | — | — | — | Install not authorised |
 | Pi | not installed | — | BLOCKED (MOCK + SOURCE VERIFIED) | — | — | — | — | — | — | Install not authorised |
 
-Final run on 2026-12-11 (code `737c8b1`): **14/14 checks on all four builds**. One earlier 1.3.17 run scored 13/14: the endpoint-down turn took 34.7 s against a 30 s limit. Turns on that build ran 25 to 35 s with the endpoint up or down, so the limit was left unchanged and the build was run again (14/14).
+Final run on 2026-12-11 (code `e32d494`): **14/14 checks on all four builds**, with the 344 real configuration files hash-compared unchanged. In an earlier run at `737c8b1`, one 1.3.17 run scored 13/14: the endpoint-down turn took 34.7 s against a 30 s limit. Turns on that build ran 25 to 35 s with the endpoint up or down, so the limit was left unchanged and the build was run again (14/14).
 
 **Live agents verified: 1 of 8** (OpenCode, across V1 and V2, with a stub model). Issue #1 stays open for the other seven.
 
@@ -112,6 +112,13 @@ Defects found and fixed (`dd91539`):
 3. V2 `run` kills its process tree on exit, detached children included (probe on 2.5.0: a detached child died with the host; a child of an already exited parent lived on). The sender now re-spawns itself and exits (`--detach`).
 
 The new check requires the slow server (2 s) to answer **after** OpenCode has exited and the delivery to be recorded. A second new check requires that no sender process is left behind.
+
+CI at `737c8b1` then failed on four jobs and exposed a race that the live runs had not hit, fixed in `e32d494`:
+
+- The sender claimed the turn timer when it ran. If the next turn had already started (a queued prompt, or a slow machine), that turn kept the old timer and its Done was dropped as a duplicate. The plugin now ends the turn when the event arrives.
+- Two senders started at the same instant could both take the in-flight claim, sending twice. Claim age is now judged in both time directions, and an empty claim by file time.
+
+Both have deterministic tests that failed before the fix.
 
 Properties and limits:
 
@@ -311,7 +318,7 @@ Still to do by the owner before the first release: set the 2.0.0 date in the CHA
 
 The baseline and the candidate were benchmarked alternately on the same machine. The differences are within run-to-run noise, and the notification hot path was not changed.
 
-Update 2026-12-11 (code `737c8b1`, with contributor PR #7): 181 tests (179 pass, 2 skip, 0 fail); coverage 97.38 % lines, 87.97 % branches, 98.15 % functions; package 26 files, 57.3 kB packed, 181.1 kB unpacked, 0 dependencies; release rehearsal 24/24. Coverage is slightly below the 12-10 figures; the gates are 90 % and 85 %. Docker qualification was not repeated: no Docker code changed. The benchmark was not repeated: the hook path for the other agents is unchanged.
+Update 2026-12-11 (code `e32d494`, with contributor PR #7): 183 tests (181 pass, 2 skip, 0 fail); coverage 97.37 % lines, 88.16 % branches, 97.85 % functions; package 26 files, 57.9 kB packed, 182.7 kB unpacked, 0 dependencies; release rehearsal 24/24. Coverage is slightly below the 12-10 figures; the gates are 90 % and 85 %. Docker qualification was not repeated: no Docker code changed. The benchmark was not repeated: the hook path for the other agents is unchanged.
 
 ## 9. Remaining blockers and owner actions
 
