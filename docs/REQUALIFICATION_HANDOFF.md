@@ -26,6 +26,13 @@ This hands the corrected 2.0.0 candidate to an independent reviewer. It is the i
 
 ## Known limitations and remaining external verification
 
+**Update 2026-12-11. Candidate code: `c7cb479`** on `feat/production-readiness` (includes contributor PR #7, merged as `fe726f8`).
+
+- R-1 (OpenCode alerts lost on `run` exit) is fixed in `737c8b1`. Please test it independently: slow and silent endpoints, process-tree kill, Linux and macOS (not run live), and the new `--payload-env` and `--detach` flags in `notify-runtime.mjs`.
+- Live OpenCode: 14/14 on 1.3.17, 1.19.6, 2.4.5 and 2.5.0 (Windows, stub model).
+- 181 tests (179 pass, 2 skip); coverage 97.38 / 87.97 / 98.15 %; release rehearsal 24/24.
+- Still open: manual Claude Code, Codex and phone tests, the five uninstalled agents, owner settings and the first trusted publication (report §4.2, §4.3, §10).
+
 **Update 2026-12-10:** [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md) supersedes several items in the list below:
 
 - **Docker:** now qualified on a real engine.

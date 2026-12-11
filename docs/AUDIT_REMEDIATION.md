@@ -38,6 +38,8 @@
 
 ## Release blockers (12)
 
+**Update 2026-12-11 (`c7cb479`).** IR-04: the residual loss of alerts when `opencode run` exits (R-1) is fixed in `737c8b1`; live 14/14 on the four builds, Windows only, stub model. IR-09, IR-10 and IR-17 evidence is unchanged. IR-19 stays open. Details: [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md).
+
 **Update 2026-12-10 (external qualification; [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md)).** Implementation-side, not independent acceptance:
 
 - **IR-09 / IR-10:** LIVE PASS on a real Docker Desktop 29.10.1 engine (33/33 checks). Two defects were found and fixed (`bda1873`):

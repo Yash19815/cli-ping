@@ -6,7 +6,7 @@
 > - **V2** runs a turn as `session.execution.started` … `succeeded|failed` and emits no `session.status` or `session.idle`. The plugin follows the execution events.
 > - **V1** ends a failed turn with `session.error` followed by two `session.idle` events, and cli-ping sends one alert for it.
 > - **V1 1.3.17** also loads the plugin, so the source-based minimum of 1.18.29 below is conservative.
-> - **`opencode run`** exits about 25–100 ms after the turn without waiting for plugins, so a slow send can be lost in one-shot mode. The TUI and `opencode serve` are unaffected.
+> - **`opencode run`** exits without waiting for plugins, and V2 kills its process tree. Since `737c8b1`, cli-ping sends from a short-lived Node process that survives both; live 14/14 on all four builds (2026-12-11, Windows only). Run setup again to update an installed plugin.
 >
 > Every other agent is still MOCK or SOURCE verified only. Claude Code and Codex have manual procedures; Gemini, Copilot, Cursor, Qoder and Pi are BLOCKED because they are not installed. Where the table below lists `session.status` or `session.step.failed` for OpenCode V2, that came from source reading.
 

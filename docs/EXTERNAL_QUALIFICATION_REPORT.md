@@ -5,7 +5,7 @@ This is implementation-side qualification by the developer session (Claude Code,
 | | |
 | :--- | :--- |
 | Starting commit | `df615b58fa1844c401b9b67b0f4093e3069c2337` (CI 23/23 green) |
-| Ending commit | the head of `feat/production-readiness` that adds this file; see `git log` |
+| Last code commit | `c7cb479` (2026-12-11); documentation commits follow it |
 | Branch / PR | `feat/production-readiness`, draft PR #6 to `main` (not merged, no tag, nothing published) |
 
 ## 1. Environment
@@ -27,6 +27,8 @@ This is implementation-side qualification by the developer session (Claude Code,
 - Before and after each run, SHA-256 hashes of 343 real configuration files were compared, without reading their contents. The files include the Claude, Codex, Gemini, Copilot, Cursor, Qoder, OpenCode and Pi configuration and hooks, `~/.cli-ping`, and `~/.docker`. Every comparison taken during qualification was unchanged.
 - One comparison on 2026-12-10 did show changes, at 09:44:31. The owner had started an interactive `npm run start` and pressed Ctrl+C at the minimum-duration prompt. That run is the source of the Ctrl+C defect below (F-Q4), not a test leak. The baseline was retaken afterwards (344 files). The final runs left it unchanged.
 - Docker: before and after each run, an inventory was taken of all containers (id, name, image, status, start time, labels), volumes, networks and contexts. The inventories were identical every time. The owner's own `cli-ping-ntfy` container and `cli-ping-ntfy-cache` volume were never touched.
+
+- 2026-12-11 runs: the snapshot tool was called without its compare option, so it recorded hashes but compared nothing. Modification times were used instead: none of the 344 real files changed during these runs (03:30–04:30 UTC). `.claude/settings.json` and `.codex/config.toml` had last changed on 2026-12-10 at 06:31 and 09:29 UTC, when no test was running.
 
 ## 3. Phase 1: real Docker qualification (IR-09, IR-10)
 
@@ -73,10 +75,10 @@ OpenCode was run with a local OpenAI-compatible stub model (SSE, zero tokens) an
 
 | Agent | Version | OS | Status | Done | Input | Dedup | Privacy | Uninstall | Evidence | Limitations |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| OpenCode V2 | 2.5.0 | Windows | LIVE PASS (stub model), except `run` exit | ✓ once per turn, including a continued session | ✓ `permission.asked` (detail `shell`) | ✓ second turn delivered; short turn filtered | ✓ minimal by default; fake token never sent | ✓ plugin removed, other files untouched | `scripts/qualify/opencode-live.mjs` | `opencode run` exits before a slow send completes |
-| OpenCode V2 | 2.4.5 | Windows | LIVE PASS (stub model), except `run` exit | ✓ | ✓ | ✓ | ✓ | ✓ | same | same |
-| OpenCode V1 | 1.19.6 | Windows | LIVE PASS (stub model), except `run` exit | ✓ | ✓ (detail `bash`) | ✓ | ✓ | ✓ | same | same |
-| OpenCode V1 | 1.3.17 | Windows | LIVE PASS (stub model), except `run` exit | ✓ | ✓ | ✓ | ✓ | ✓ | same | same; it loads the plugin, although the source-based minimum was 1.18.29 |
+| OpenCode V2 | 2.5.0 | Windows | LIVE PASS (stub model) | ✓ once per turn, including a continued session | ✓ `permission.asked` (detail `shell`) | ✓ second turn delivered; short turn filtered | ✓ minimal by default; fake token never sent | ✓ plugin removed, other files untouched | `scripts/qualify/opencode-live.mjs` | Windows only; see R-1 below |
+| OpenCode V2 | 2.4.5 | Windows | LIVE PASS (stub model) | ✓ | ✓ | ✓ | ✓ | ✓ | same | same |
+| OpenCode V1 | 1.19.6 | Windows | LIVE PASS (stub model) | ✓ | ✓ (detail `bash`) | ✓ | ✓ | ✓ | same | same |
+| OpenCode V1 | 1.3.17 | Windows | LIVE PASS (stub model) | ✓ | ✓ | ✓ | ✓ | ✓ | same | same; it loads the plugin, although the source-based minimum was 1.18.29 |
 | Claude Code | 2.1.340 (installed) | Windows | MOCK + SOURCE VERIFIED; manual live test prepared | — | — | — | — | — | §4.2 | Not run: running it needs an authenticated second agent session |
 | Codex CLI | 0.172.0 (installed) | Windows | MOCK + SOURCE VERIFIED; manual live test prepared (IR-19) | — | — | — | — | — | §4.2 | Same; hook trust via `/hooks` needs a person |
 | Gemini CLI | not installed | — | BLOCKED (MOCK + SOURCE VERIFIED) | — | — | — | — | — | — | Install not authorised |
@@ -85,7 +87,7 @@ OpenCode was run with a local OpenAI-compatible stub model (SSE, zero tokens) an
 | Qoder CLI | not installed | — | BLOCKED (MOCK + SOURCE VERIFIED) | — | — | — | — | — | — | Install not authorised |
 | Pi | not installed | — | BLOCKED (MOCK + SOURCE VERIFIED) | — | — | — | — | — | — | Install not authorised |
 
-Final run at `7bf9d05`: **12/13 checks per OpenCode build**. The failing check on every build is the slow-endpoint check (R-1).
+Final run on 2026-12-11 (code `737c8b1`): **14/14 checks on all four builds**. One earlier 1.3.17 run scored 13/14: the endpoint-down turn took 34.7 s against a 30 s limit. Turns on that build ran 25 to 35 s with the endpoint up or down, so the limit was left unchanged and the build was run again (14/14).
 
 **Live agents verified: 1 of 8** (OpenCode, across V1 and V2, with a stub model). Issue #1 stays open for the other seven.
 
@@ -103,11 +105,23 @@ Defects found and fixed (`dd91539`):
 - **F-Q6 OpenCode V1 sent two alerts for a failed turn.** 1.3.17 and 1.19.6 emit `session.error` followed by two `session.idle` events. Done is now suppressed until the session is busy again.
 - **F-Q7 Empty input detail.** The fields the plugin read (`title`, `message`) do not exist in either API. Detail is now the permission name (`bash` or `shell`), never the command.
 
-**Residual limitation R-1: `opencode run` exits about 25–100 ms after the turn without awaiting plugin work.**
-- With a slow (2 s) endpoint, the request reached the sink, but the process exited before the response, so no history entry was written.
-- On a remote HTTPS server, the TLS handshake may not finish in time. The *Task finished* alert can then be lost in one-shot `run` mode.
-- The interactive TUI and `opencode serve` keep running and are not affected.
-- I tried making the V2 cleanup await in-flight sends; it had no effect, so I removed it. A fix would mean sending from a detached process. That needs an owner decision; it is not implemented.
+**R-1 fixed (`737c8b1`): notifications were lost when `opencode run` exited before a slow server answered.** The first run at `7bf9d05` scored 12/13 on every build for this reason. Three separate causes, each reproduced on real binaries:
+
+1. The request was made inside the OpenCode process, which exits without awaiting plugins. Sends now go to a short-lived Node process.
+2. A payload piped to that process was lost: OpenCode's Bun runtime exits before the pipe is flushed (the child read 0 bytes on 1.3.17 and 2.5.0). The payload now travels in the `CLI_PING_PAYLOAD` environment variable.
+3. V2 `run` kills its process tree on exit, detached children included (probe on 2.5.0: a detached child died with the host; a child of an already exited parent lived on). The sender now re-spawns itself and exits (`--detach`).
+
+The new check requires the slow server (2 s) to answer **after** OpenCode has exited and the delivery to be recorded. A second new check requires that no sender process is left behind.
+
+Properties and limits:
+
+- The payload is never on the command line. Other processes of the same user can read a process environment.
+- The sender deliberately outlives OpenCode, for at most the delivery timeout (default 5 s, maximum 15 s). It is not a daemon.
+- Start events stay in-process, so a turn's timer is written before its Done is sent.
+- On V2 the sender must start and re-spawn before the tree is killed, about 300 ms after the event on this machine. A heavily loaded machine could still lose it.
+- The plugin records the Node path used at setup. If that Node is gone, it sends in-process, with the old limitation. Existing installs must run setup again.
+- **Live runs are Windows only.** On Linux and macOS the same code is covered by tests with a Node host (CI), not by a live OpenCode. The tree-kill test runs on Windows only.
+- A slow connection setup was tested with a delaying TCP proxy, not a remote HTTPS server.
 
 ### 4.1 Hook stdout and exit behaviour
 
@@ -115,39 +129,82 @@ Covered for every adapter by MOCK tests: hooks print nothing to stdout and exit 
 
 ### 4.2 Manual live tests the owner must run
 
-Use a throwaway topic. To keep your real hooks untouched, use the relocated directories shown below. Then report back the exact notification titles and bodies.
+All commands are PowerShell 7, from the repository root. The test runs in a **child shell**, so every environment change disappears when you type `exit`.
 
-**Claude Code** (Windows PowerShell, from the repository root):
-
-```powershell
-$q = "$env:TEMP\cli-ping-manual"; Remove-Item $q -Recurse -Force -ErrorAction SilentlyContinue
-$env:CLAUDE_CONFIG_DIR = "$q\claude"; $env:HOME = "$q\home"; $env:USERPROFILE = "$q\home"
-node bin/cli-ping.mjs --yes --agents claude --server https://ntfy.sh --topic cli-ping-manual-<random> --min-seconds 0
-claude   # log in if asked; ask: "Reply with the word ok."  -> expect "Task finished"
-         # then ask: "Run the shell command: echo hi"     -> expect "Needs your input" at the permission prompt
-node bin/cli-ping.mjs --uninstall --yes
-```
-
-**Codex CLI (IR-19)**:
+**1. Record your real files (normal shell), then open the child shell:**
 
 ```powershell
-$q = "$env:TEMP\cli-ping-manual"; $env:CODEX_HOME = "$q\codex"; $env:HOME = "$q\home"; $env:USERPROFILE = "$q\home"
-node bin/cli-ping.mjs --yes --agents codex --server https://ntfy.sh --topic cli-ping-manual-<random> --min-seconds 0
-codex    # log in; run /hooks and trust the three cli-ping hooks (record whether Codex asks)
-         # ask "Reply with the word ok." -> expect "Task finished"; ask to run "echo hi" -> expect "Needs your input"
-node bin/cli-ping.mjs --uninstall --yes
+function Get-RealHashes {
+  ".claude\settings.json", ".claude\settings.local.json", ".codex\hooks.json", ".codex\config.toml", ".cli-ping\config.json", ".cli-ping\notify.mjs" |
+    ForEach-Object { $p = Join-Path $HOME $_; "$_ " + $(if (Test-Path $p) { (Get-FileHash $p).Hash } else { "absent" }) }
+}
+$before = Get-RealHashes
+$env:CLIPING_REPO = (Get-Location).Path
+pwsh -NoProfile
 ```
 
-Record whether `/hooks` lists `UserPromptSubmit`, `Stop` and `PermissionRequest` as untrusted before you trust them.
+**2. Isolate (child shell).** Do not continue if any line fails.
 
-### 4.3 Phone delivery (manual; not verified)
+```powershell
+$q = Join-Path $env:TEMP ("cli-ping-manual-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+New-Item -ItemType Directory "$q\home", "$q\work", "$q\claude", "$q\codex" | Out-Null
+$env:HOME = "$q\home"; $env:USERPROFILE = "$q\home"
+$env:APPDATA = "$q\home\AppData\Roaming"; $env:LOCALAPPDATA = "$q\home\AppData\Local"
+$env:CLAUDE_CONFIG_DIR = "$q\claude"; $env:CODEX_HOME = "$q\codex"
+Remove-Item Env:CLI_PING_HOME, Env:CLI_PING_TOKEN, Env:XDG_CONFIG_HOME -ErrorAction SilentlyContinue
+$topic = "cli-ping-" + [guid]::NewGuid().ToString("N")
+$cli = "$env:CLIPING_REPO\bin\cli-ping.mjs"
+node $cli --yes --agents claude,codex --server https://ntfy.sh --topic $topic --min-seconds 0
+"Subscribe your phone to: $topic"
+Set-Location "$q\work"
+```
 
-1. Install the ntfy app (Android: Google Play or F-Droid; iPhone: App Store). Subscribe to a new random topic on `https://ntfy.sh`.
-2. In an isolated setup, as in §4.2, run: `node bin/cli-ping.mjs notify --event done` (and `--event input`).
-3. Confirm that both notifications arrive with the phone locked. On iPhone, also check how long delivery takes.
-4. Self-hosted Docker server in LAN mode: subscribe to `http://<LAN IP>:<port>/<topic>`. On iPhone, enable the relay through ntfy.sh during setup.
+**3. Claude Code.** Run `claude` and log in when asked.
 
-Physical delivery is **not verified** until the owner confirms receipt.
+- Ask "Reply with the word ok." Expect **Task finished**.
+- Ask "Run the shell command: echo hi". Expect **Needs your input** at the permission prompt.
+
+**4. Codex (IR-19).** Run `codex` and log in when asked.
+
+- Before trusting anything, ask "Reply with the word ok." Record whether a notification arrives (expected: none).
+- Run `/hooks`. Record whether the three cli-ping hooks show as untrusted, then trust them.
+- Ask again. Expect **Task finished**. Ask it to run `echo hi`. Expect **Needs your input**.
+
+**5. Phone delivery.** Install the ntfy app (Google Play, F-Droid or App Store) and subscribe to `$topic`. Lock the phone, then run `node $cli notify --event done` and `node $cli notify --event input`. Record both arrivals and the delay.
+
+**6. Self-hosted server** (optional; plain HTTP without access control, for your LAN only):
+
+```powershell
+$ip = "<your PC's LAN IPv4>"
+docker run -d --rm --name cli-ping-manual -p "${ip}:8095:80" binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559 serve
+node $cli --yes --agents claude --server "http://${ip}:8095" --topic $topic --min-seconds 0
+node $cli notify --event done   # subscribe the phone to http://<ip>:8095/<topic> first
+docker stop cli-ping-manual
+```
+
+An iPhone gets instant delivery from a self-hosted server only with the ntfy.sh relay (`upstream-base-url`), so expect delay there.
+
+**7. Clean up and verify.** The temporary folder holds the Claude and Codex logins from this test, so delete it.
+
+```powershell
+exit                                  # leaves the child shell
+Remove-Item (Join-Path $env:TEMP "cli-ping-manual-*") -Recurse -Force
+Compare-Object $before (Get-RealHashes)   # no output = your real files are unchanged
+```
+
+Report the exact notification titles and bodies. Nothing here is LIVE PASS until you do. Physical delivery is **not verified** until you confirm receipt.
+
+### 4.3 The five agents that are not installed
+
+None was installed. Package names and endpoint settings come from vendor documentation; none was run.
+
+| Agent | Install | Authentication | Local stub instead of a paid model? |
+| :--- | :--- | :--- | :--- |
+| Pi | `npm i -g @earendil-works/pi-coding-agent` | none for a local provider | **Yes, expected**: `models.json` with `"api": "openai-completions"` and a local `baseUrl`, under `PI_CODING_AGENT_DIR`. Best next candidate. |
+| Gemini CLI | `npm i -g @google/gemini-cli` | `GEMINI_API_KEY` or Google login | Possible: `GOOGLE_GEMINI_BASE_URL` may be `http://127.0.0.1` with API-key authentication. Needs a stub that speaks the Gemini API, which does not exist here. |
+| Copilot CLI | `npm i -g @github/copilot` | GitHub token with Copilot access | Possible: `COPILOT_PROVIDER_TYPE=openai` and `COPILOT_PROVIDER_BASE_URL`. Whether GitHub sign-in is still needed was not verified. |
+| Cursor CLI | installer from cursor.com | Cursor account | Not verified; plan for a real account. |
+| Qoder CLI | installer from qoder.com | Qoder account | Not verified; plan for a real account. |
 
 ## 5. Phase 3: security assessment
 
@@ -158,7 +215,7 @@ Physical delivery is **not verified** until the owner confirms receipt.
 | Semgrep 1.187.0 (the CI image and rules: `p/javascript`, `p/nodejs`, `p/secrets`, `p/github-actions`) | Candidate tree, excluding the reviewer's private folder | **0 findings** (116 rules, 75 files); one parser warning on `.github/ISSUE_TEMPLATE/agent_compat.yml` (not code) |
 | Trivy 0.76.2 fs (vuln, secret, misconfig; MEDIUM+) | Same tree | **0 findings** |
 | Trivy image, pinned digest, linux/amd64 and linux/arm64 | Alpine 3.25.0 and `usr/bin/ntfy` | **0 HIGH/CRITICAL**; **8 UNKNOWN-severity** findings (6 CVEs, listed below) |
-| CodeQL (CI, PR #6 merge ref) | Repository | 6 open alerts (classified below) |
+| CodeQL (CI, PR #6 merge ref) | Repository | 7 open alerts on 2026-12-11 (§10); #9 is fixed in `c7cb479`, pending the next CodeQL run |
 | GitHub secret scanning | Repository | 1 open alert (classified below) |
 | Dependabot | Repository | 0 open alerts (no dependencies) |
 | OpenSSF Scorecard | — | **BLOCKED**: the public API returns 404 because the repo has never been scored. `scorecard.yml` runs on `main` after merge. Running it locally would mean handing your GitHub token to the tool, which was not done. |
@@ -254,17 +311,125 @@ Still to do by the owner before the first release: set the 2.0.0 date in the CHA
 
 The baseline and the candidate were benchmarked alternately on the same machine. The differences are within run-to-run noise, and the notification hot path was not changed.
 
+Update 2026-12-11 (code `737c8b1`, with contributor PR #7): 181 tests (179 pass, 2 skip, 0 fail); coverage 97.38 % lines, 87.97 % branches, 98.15 % functions; package 26 files, 57.3 kB packed, 181.1 kB unpacked, 0 dependencies; release rehearsal 24/24. Coverage is slightly below the 12-10 figures; the gates are 90 % and 85 %. Docker qualification was not repeated: no Docker code changed. The benchmark was not repeated: the hook path for the other agents is unchanged.
+
 ## 9. Remaining blockers and owner actions
 
 1. Run the manual Claude Code and Codex live tests (§4.2) and the phone-delivery test (§4.3), and report the results.
 2. Authorise installing, or install yourself, Gemini, Copilot, Cursor, Qoder and Pi, for live runs. Until then they stay BLOCKED (Issue #1, Issue #3).
-3. Decide on R-1 (`opencode run` may lose a slow Done send).
+3. Re-run setup after updating, so an installed OpenCode plugin gets the R-1 fix.
 4. Approve S-1 (re-pin when ntfy rebuilds), and consider S-5, S-6, S-7 and S-8 (repository settings).
 5. Dismiss secret-scanning alert #1 and CodeQL S-2 and S-3 with the reasons above.
 6. Your real profile:
    - Re-run `npm run start` to completion, or remove cli-ping's hooks with `node bin/cli-ping.mjs --uninstall`. The pre-setup files are kept as `.cli-ping.bak`.
    - Delete the two leftover `.codex/.config.toml.cli-ping.bak.*.tmp*` files.
    - Remove the 1.x container before using Docker setup.
-7. Contributor PR #7 (Issue #4) targets this branch and changes some of the same files (`src/adapters/opencode.mjs`, `docs/AGENT_COMPATIBILITY.md`, `src/adapters/README.md`, `CHANGELOG.md`). It was not reviewed or merged here. It will probably need a rebase.
+7. (Superseded: PR #7 was merged into this branch as `fe726f8` and its tests pass with these changes.) Contributor PR #7 (Issue #4) targets this branch and changes some of the same files (`src/adapters/opencode.mjs`, `docs/AGENT_COMPATIBILITY.md`, `src/adapters/README.md`, `CHANGELOG.md`). It was not reviewed or merged here. It will probably need a rebase.
 8. Set the release date, tag, and approve the `npm` environment. IR-17 stays open until the trusted publication succeeds.
 9. Independent requalification (Codex) of the final candidate.
+
+## 10. Owner runbook (nothing here was executed)
+
+PowerShell 7. Settings were read on 2026-12-11; re-read before changing anything.
+
+### S-1: ntfy image CVEs (rechecked)
+
+The newest upstream release is still v2.38.4, and `latest`, `v2` and `v2.38` point to the pinned digest. No fixed image exists. **The risk is not accepted until you accept it**: either accept it (loopback by default) or hold the release. Recheck with `gh api repos/binwiederhier/ntfy/releases/latest --jq .tag_name`.
+
+### S-2, S-3, S-4: alerts (verified against source; none dismissed)
+
+- CodeQL #1–#5 `js/file-access-to-http` (`commands.mjs:174-175`, `notify-runtime.mjs:583-586`): the request goes to the endpoint in the user's own config. Intended behaviour.
+- CodeQL #8 `js/bad-code-sanitization` (`test/opencode.test.mjs`): test-only; the interpolated key is `\W`-sanitised and `JSON.stringify`-quoted. False positive.
+- CodeQL #9 `js/shell-command-injection-from-environment` (`scripts/qualify/release-rehearsal.mjs`): **real** (a path with shell characters would be parsed by the Windows shell). Fixed by running npm without a shell.
+- Secret scanning #1 (`test/security.test.mjs`): synthetic. It is a 39-character value made of the `AIza` prefix, the digits 1234567890 and an alphabet run.
+
+### S-5: administrator bypass of the `npm` environment
+
+Repository → Settings → Environments → `npm` → clear **Allow administrators to bypass configured protection rules**. Verify: `gh api repos/Yash19815/cli-ping/environments/npm --jq .can_admins_bypass` prints `false`.
+
+### S-6: protect release tags (no deletion, no move)
+
+```powershell
+@'
+{ "name": "Protect release tags", "target": "tag", "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
+  "rules": [ { "type": "deletion" }, { "type": "update" } ] }
+'@ | gh api -X POST repos/Yash19815/cli-ping/rulesets --input -
+# Rollback: gh api -X DELETE repos/Yash19815/cli-ping/rulesets/<id printed above>
+```
+
+### S-7: require CI before merging to main
+
+Adds one rule to "Protect main" (id 29082732) and keeps the existing three. The Pages jobs are left out: they are path-filtered and would block other PRs.
+
+```powershell
+$u = "repos/Yash19815/cli-ping/rulesets/29082732"
+gh api $u > ruleset-main-backup.json
+$rs = Get-Content ruleset-main-backup.json -Raw | ConvertFrom-Json
+$names = @("Coverage (lines >= 90 %, branches >= 85 %)", "Workflow lint (actionlint)",
+  "Package and install from tarball (ubuntu-latest)", "Package and install from tarball (windows-latest)",
+  "analyze", "semgrep", "trivy", "Trivy scan of the pinned ntfy image")
+$names += foreach ($n in 20, 22, 24, 26) { foreach ($os in "ubuntu", "macos", "windows") { "Node $n on $os-latest" } }
+$checks = @{ type = "required_status_checks"; parameters = @{ strict_required_status_checks_policy = $false
+  required_status_checks = @($names | ForEach-Object { @{ context = $_; integration_id = 15368 } }) } }
+@{ rules = @($rs.rules) + $checks } | ConvertTo-Json -Depth 10 | gh api -X PUT $u --input -
+# Rollback: @{ rules = @($rs.rules) } | ConvertTo-Json -Depth 10 | gh api -X PUT $u --input -
+```
+
+### S-8: require full-SHA pinning for actions
+
+```powershell
+gh api -X PUT repos/Yash19815/cli-ping/actions/permissions -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
+# Rollback: the same command with -F sha_pinning_required=false
+```
+
+All `uses:` lines are already pinned. If a run then fails on an action nested inside a third-party action, roll back.
+
+### npm trusted publisher
+
+It needs your npm login, so it was not read here: `npm trust list cli-ping` (or npmjs.com → `cli-ping` → Settings). Expect GitHub, `Yash19815/cli-ping`, `release.yml`, environment `npm`. It has never published.
+
+### S-9: move your ntfy v2.38.3 container to the pinned image, keeping its data
+
+This replaces the image only and reuses the same volume. Inventory first, and keep the old container until the phone receives a message.
+
+```powershell
+$c = "cli-ping-ntfy"; $img = "binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559"
+docker inspect $c --format 'image={{.Config.Image}} restart={{.HostConfig.RestartPolicy.Name}} ports={{json .HostConfig.PortBindings}} mounts={{json .Mounts}} cmd={{json .Config.Cmd}}'
+docker inspect $c --format '{{range .Config.Env}}{{println .}}{{end}}'   # may hold secrets; do not paste it anywhere
+
+$b = "$HOME\ntfy-backup-$(Get-Date -f yyyyMMdd-HHmm)"; New-Item -ItemType Directory $b | Out-Null
+docker inspect $c > "$b\inspect.json"
+docker stop $c
+docker run --rm --entrypoint sh -v cli-ping-ntfy-cache:/data:ro -v "${b}:/backup" $img -c "tar czf /backup/cache.tgz -C /data ."
+Get-Item "$b\cache.tgz"        # must exist before you continue
+```
+
+Replace it only after filling in the four values from the inventory. Add one `-e` or `-v` for every other environment setting and mount listed there.
+
+```powershell
+$restart = "unless-stopped"; $publish = "<hostip:hostport:80>"; $dest = "<cache mount destination>"; $port = "<hostport>"
+if ("$publish$dest$port" -match "<") { throw "Fill in the values first." }
+docker rename $c "$c-v1"
+docker run -d --name $c --restart $restart -p $publish -v "cli-ping-ntfy-cache:${dest}" $img serve
+curl.exe -fsS "http://127.0.0.1:${port}/v1/health"
+
+# Rollback: docker rm -f $c; docker rename "$c-v1" $c; docker start $c
+# Only after the phone receives a message: docker rm "$c-v1"
+```
+
+`cli-ping` 2.0 will still refuse to manage this container (no label). Use it as an existing server (`--server`). To let 2.0 manage one instead, you must remove both the 1.x container and its volume after the backup.
+
+### Your partly modified agent configuration
+
+```powershell
+Get-ChildItem "$HOME\.claude", "$HOME\.codex" -Force -Filter "*cli-ping*" | Select-Object FullName, Length, LastWriteTime
+$b = "$HOME\cli-ping-recovery-$(Get-Date -f yyyyMMdd-HHmm)"; New-Item -ItemType Directory $b | Out-Null
+foreach ($f in ".claude\settings.json", ".codex\hooks.json", ".codex\config.toml", ".cli-ping\config.json") {
+  if (Test-Path "$HOME\$f") { Copy-Item "$HOME\$f" (Join-Path $b ($f -replace '\\', '_')) }
+}
+git diff --no-index "$HOME\.codex\hooks.json.cli-ping.bak" "$HOME\.codex\hooks.json"   # shows your own config; do not paste it
+node bin/cli-ping.mjs --uninstall --dry-run
+```
+
+Then choose one: finish setup (`npm run start`) or remove it (`node bin/cli-ping.mjs --uninstall`). Rollback is copying the files back from `$b`. Do not copy a `.cli-ping.bak` over a live file without reading the diff: it is only the copy from before the latest edit. Delete the two leftover `*.tmp*` files only if the listing shows they are the ones named in §7.
