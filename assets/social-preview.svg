@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="t">
+  <title id="t">cli-ping: Stop watching your terminal. Phone notifications when AI coding agents finish or need you.</title>
+  <rect width="1280" height="640" fill="#0f172a"/>
+  <g transform="translate(96 120) scale(1.5)">
+    <rect x="4" y="4" width="120" height="120" rx="28" fill="#1e293b"/>
+    <path d="M30 48 L50 64 L30 80" fill="none" stroke="#38bdf8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="56" y="74" width="26" height="9" rx="4.5" fill="#e2e8f0"/>
+    <circle cx="94" cy="40" r="9" fill="#f59e0b"/>
+    <path d="M94 22 a18 18 0 0 1 18 18" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+    <text x="330" y="210" font-size="96" font-weight="800" fill="#f8fafc">cli-ping</text>
+    <text x="330" y="290" font-size="44" font-weight="600" fill="#38bdf8">Stop watching your terminal.</text>
+    <text x="96" y="430" font-size="32" fill="#cbd5e1">Push notifications when Claude Code, Codex, Gemini, Copilot,</text>
+    <text x="96" y="476" font-size="32" fill="#cbd5e1">Cursor, Qoder, OpenCode or Pi finish or need your approval.</text>
+    <text x="96" y="560" font-size="28" fill="#94a3b8">npx cli-ping  ·  zero tokens  ·  zero dependencies  ·  self-hostable</text>
+  </g>
+</svg>

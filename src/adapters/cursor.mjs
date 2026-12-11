@@ -1,102 +1,35 @@
-import fs from "node:fs";
 import path from "node:path";
 import {
   buildHookCommand,
-  detectByBinaryOrDir,
-  getHomeDir,
-  isCliPingHookItem,
-  readJsonSafe,
-  writeJsonPretty,
+  defineAdapter,
+  hasNestedSettingsHooks,
+  planFlatHooks,
+  planUnmergeNestedSettingsHooks,
 } from "./shared.mjs";
 
-const EVENTS = {
-  beforeSubmitPrompt: "Start",
-  stop: "Done",
+// Cursor agent hooks (~/.cursor/hooks.json, version 1). `stop` carries
+// status completed|aborted|error, which the runtime maps to done/skip/error;
+// conversation_id is used as the session id.
+export const EVENTS = {
+  beforeSubmitPrompt: { event: "Start" },
+  stop: { event: "Done" },
 };
+const NAME = "Cursor CLI";
 
-function getTargetPath(homeDir) {
-  return path.join(getHomeDir(homeDir), ".cursor", "hooks.json");
-}
+const targetPath = (home) => path.join(home, ".cursor", "hooks.json");
 
-function isConfigured(homeDir) {
-  const filePath = getTargetPath(homeDir);
-  if (!fs.existsSync(filePath)) return false;
-  try {
-    const cfg = readJsonSafe(filePath);
-    const hooks = cfg.hooks || {};
-    return Object.keys(EVENTS).some(
-      (k) => Array.isArray(hooks[k]) && hooks[k].some(isCliPingHookItem)
-    );
-  } catch {
-    return false;
-  }
-}
-
-export default {
+export default defineAdapter({
   id: "cursor",
-  name: "Cursor CLI",
+  name: NAME,
   configDisplay: "~/.cursor/hooks.json",
-  reloadHint: "Restart your active Cursor CLI session",
-  targetPath: getTargetPath,
-  isConfigured,
-  detect(homeDir, envPath) {
-    const home = getHomeDir(homeDir);
-    return detectByBinaryOrDir(
-      ["cursor-agent", "cursor"],
-      path.join(home, ".cursor"),
-      () => isConfigured(home),
-      envPath
-    ).detected;
-  },
-  detectDetail(homeDir, envPath) {
-    const home = getHomeDir(homeDir);
-    return detectByBinaryOrDir(
-      ["cursor-agent", "cursor"],
-      path.join(home, ".cursor"),
-      () => isConfigured(home),
-      envPath
-    );
-  },
-  install(homeDir, notifyScriptPath) {
-    const filePath = getTargetPath(homeDir);
-    const cfg = readJsonSafe(filePath);
-    if (typeof cfg.version !== "number") cfg.version = 1;
-    if (!cfg.hooks || typeof cfg.hooks !== "object" || Array.isArray(cfg.hooks)) {
-      cfg.hooks = {};
-    }
-
-    for (const [hookEvent, notifyEvent] of Object.entries(EVENTS)) {
-      const existing = Array.isArray(cfg.hooks[hookEvent])
-        ? cfg.hooks[hookEvent].filter((item) => !isCliPingHookItem(item))
-        : [];
-      existing.push({
-        command: buildHookCommand(notifyScriptPath, this.name, notifyEvent, {
-          jsonStdout: true,
-        }),
-      });
-      cfg.hooks[hookEvent] = existing;
-    }
-
-    writeJsonPretty(filePath, cfg);
-    return filePath;
-  },
-  uninstall(homeDir) {
-    const filePath = getTargetPath(homeDir);
-    if (!fs.existsSync(filePath)) return false;
-    const cfg = readJsonSafe(filePath);
-    if (!cfg.hooks || typeof cfg.hooks !== "object") return false;
-
-    let changed = false;
-    for (const ev of Object.keys(EVENTS)) {
-      if (!Array.isArray(cfg.hooks[ev])) continue;
-      const remaining = cfg.hooks[ev].filter((item) => !isCliPingHookItem(item));
-      if (remaining.length !== cfg.hooks[ev].length) changed = true;
-      if (remaining.length > 0) cfg.hooks[ev] = remaining;
-      else delete cfg.hooks[ev];
-    }
-
-    if (!changed) return false;
-    writeJsonPretty(filePath, cfg);
-    return true;
-  },
-};
+  reloadHint: "Restart your active Cursor agent session",
+  binaries: ["cursor-agent", "cursor"],
+  configDir: (home) => path.join(home, ".cursor"),
+  targetPath,
+  isConfigured: (home) => hasNestedSettingsHooks(targetPath(home), Object.keys(EVENTS)),
+  planInstall: (home, runner) =>
+    planFlatHooks(targetPath(home), EVENTS, (spec) => ({
+      command: buildHookCommand(runner, NAME, spec.event, { jsonStdout: true }),
+    })),
+  planUninstall: (home) => planUnmergeNestedSettingsHooks(targetPath(home), Object.keys(EVENTS)),
+});

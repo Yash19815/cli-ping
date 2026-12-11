@@ -1,112 +1,52 @@
-import fs from "node:fs";
 import path from "node:path";
 import {
+  agentDir,
   buildHookCommand,
-  detectByBinaryOrDir,
-  getHomeDir,
-  isCliPingHookItem,
-  readJsonSafe,
-  writeJsonPretty,
+  defineAdapter,
+  hasNestedSettingsHooks,
+  planFlatHooks,
+  planUnmergeNestedSettingsHooks,
 } from "./shared.mjs";
 
-const EVENTS = {
-  userPromptSubmitted: "Start",
-  sessionEnd: "Done",
+// https://docs.github.com/en/copilot/reference/hooks-configuration
+// agentStop fires when the main agent finishes a turn (sessionEnd, used by
+// cli-ping <= 1.x, only fires when the session terminates). `notification`
+// sub-types that do not need the user and recoverable errors are filtered by the runtime.
+export const EVENTS = {
+  userPromptSubmitted: { event: "Start" },
+  agentStop: { event: "Done" },
+  notification: { event: "Input" },
+  errorOccurred: { event: "Error" },
 };
+const LEGACY_EVENTS = ["sessionEnd"];
+const ALL_EVENTS = [...Object.keys(EVENTS), ...LEGACY_EVENTS];
+const NAME = "GitHub Copilot CLI";
 
-function getTargetPath(homeDir) {
-  return path.join(getHomeDir(homeDir), ".copilot", "hooks", "cli-ping.json");
-}
+// COPILOT_HOME replaces ~/.copilot; user hooks load from $COPILOT_HOME/hooks/ (hooks-configuration reference).
+const configDir = (home) => agentDir(home, "COPILOT_HOME", [".copilot"]);
+const targetPath = (home) => path.join(configDir(home), "hooks", "cli-ping.json");
 
-function isConfigured(homeDir) {
-  const filePath = getTargetPath(homeDir);
-  if (!fs.existsSync(filePath)) return false;
-  try {
-    const cfg = readJsonSafe(filePath);
-    const hooks = cfg.hooks || {};
-    return Object.keys(EVENTS).some(
-      (k) => Array.isArray(hooks[k]) && hooks[k].some(isCliPingHookItem)
-    );
-  } catch {
-    return false;
-  }
-}
-
-export default {
+export default defineAdapter({
   id: "copilot",
-  name: "GitHub Copilot CLI",
-  configDisplay: "~/.copilot/hooks/cli-ping.json",
+  name: NAME,
+  configDisplay: "~/.copilot/hooks/cli-ping.json (or $COPILOT_HOME/hooks)",
+  configDirEnv: "COPILOT_HOME",
   reloadHint: "Start a new `copilot` CLI session",
-  targetPath: getTargetPath,
-  isConfigured,
-  detect(homeDir, envPath) {
-    const home = getHomeDir(homeDir);
-    return detectByBinaryOrDir(
-      ["copilot"],
-      path.join(home, ".copilot"),
-      () => isConfigured(home),
-      envPath
-    ).detected;
-  },
-  detectDetail(homeDir, envPath) {
-    const home = getHomeDir(homeDir);
-    return detectByBinaryOrDir(
-      ["copilot"],
-      path.join(home, ".copilot"),
-      () => isConfigured(home),
-      envPath
-    );
-  },
-  install(homeDir, notifyScriptPath) {
-    const filePath = getTargetPath(homeDir);
-    const cfg = readJsonSafe(filePath);
-    if (typeof cfg.version !== "number") cfg.version = 1;
-    if (!cfg.hooks || typeof cfg.hooks !== "object" || Array.isArray(cfg.hooks)) {
-      cfg.hooks = {};
-    }
-
-    for (const [hookEvent, notifyEvent] of Object.entries(EVENTS)) {
-      const existing = Array.isArray(cfg.hooks[hookEvent])
-        ? cfg.hooks[hookEvent].filter((item) => !isCliPingHookItem(item))
-        : [];
-      existing.push({
+  binaries: ["copilot"],
+  configDir,
+  targetPath,
+  isConfigured: (home) => hasNestedSettingsHooks(targetPath(home), ALL_EVENTS),
+  planInstall: (home, runner) =>
+    planFlatHooks(
+      targetPath(home),
+      EVENTS,
+      (spec) => ({
         type: "command",
-        bash: buildHookCommand(notifyScriptPath, this.name, notifyEvent, {
-          jsonStdout: true,
-          posixSlashes: true,
-        }),
-        powershell: buildHookCommand(notifyScriptPath, this.name, notifyEvent, {
-          jsonStdout: true,
-        }),
-        timeoutSec: 10,
-      });
-      cfg.hooks[hookEvent] = existing;
-    }
-
-    writeJsonPretty(filePath, cfg);
-    return filePath;
-  },
-  uninstall(homeDir) {
-    const filePath = getTargetPath(homeDir);
-    if (!fs.existsSync(filePath)) return false;
-    const cfg = readJsonSafe(filePath);
-    if (!cfg.hooks || typeof cfg.hooks !== "object") return false;
-
-    let changed = false;
-    for (const ev of Object.keys(EVENTS)) {
-      if (!Array.isArray(cfg.hooks[ev])) continue;
-      const remaining = cfg.hooks[ev].filter((item) => !isCliPingHookItem(item));
-      if (remaining.length !== cfg.hooks[ev].length) changed = true;
-      if (remaining.length > 0) cfg.hooks[ev] = remaining;
-      else delete cfg.hooks[ev];
-    }
-
-    if (!changed) return false;
-    if (Object.keys(cfg.hooks).length === 0) {
-      fs.unlinkSync(filePath);
-    } else {
-      writeJsonPretty(filePath, cfg);
-    }
-    return true;
-  },
-};
+        bash: buildHookCommand(runner, NAME, spec.event, { jsonStdout: true, posixSlashes: true }),
+        powershell: buildHookCommand(runner, NAME, spec.event, { jsonStdout: true }),
+        timeoutSec: 20,
+      }),
+      { cleanupEvents: LEGACY_EVENTS }
+    ),
+  planUninstall: (home) => planUnmergeNestedSettingsHooks(targetPath(home), ALL_EVENTS, { deleteIfEmpty: true }),
+});

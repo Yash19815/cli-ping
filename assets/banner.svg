@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="t d">
+  <title id="t">cli-ping</title>
+  <desc id="d">An illustration: a terminal where an AI agent finishes a task, and a phone showing the resulting notification.</desc>
+  <rect width="1200" height="300" rx="24" fill="#0f172a"/>
+  <!-- terminal -->
+  <rect x="48" y="48" width="620" height="204" rx="14" fill="#1e293b"/>
+  <circle cx="74" cy="72" r="6" fill="#ef4444"/><circle cx="94" cy="72" r="6" fill="#f59e0b"/><circle cx="114" cy="72" r="6" fill="#22c55e"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="22">
+    <text x="72" y="124" fill="#38bdf8">$</text><text x="96" y="124" fill="#e2e8f0">claude "refactor the auth middleware"</text>
+    <text x="72" y="162" fill="#94a3b8">  … 4m 12s later</text>
+    <text x="72" y="200" fill="#22c55e">✓</text><text x="96" y="200" fill="#e2e8f0">Done. Hook → ntfy (0 tokens)</text>
+  </g>
+  <!-- signal -->
+  <g fill="none" stroke="#f59e0b" stroke-width="6" stroke-linecap="round">
+    <path d="M708 150 h44"/><path d="M772 120 a42 42 0 0 1 0 60" opacity=".9"/><path d="M796 98 a74 74 0 0 1 0 104" opacity=".55"/>
+  </g>
+  <!-- phone -->
+  <rect x="880" y="28" width="150" height="244" rx="24" fill="#e2e8f0"/>
+  <rect x="892" y="52" width="126" height="196" rx="10" fill="#0f172a"/>
+  <rect x="900" y="100" width="110" height="64" rx="10" fill="#1e293b"/>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+    <text x="910" y="124" font-size="14" font-weight="700" fill="#e2e8f0">Claude Code</text>
+    <text x="910" y="146" font-size="13" fill="#94a3b8">Task finished</text>
+  </g>
+  <text x="1060" y="270" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="30" font-weight="800" fill="#f8fafc">cli-ping</text>
+</svg>

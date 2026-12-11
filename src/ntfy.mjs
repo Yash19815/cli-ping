@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import os from "node:os";
+import { sendNtfy } from "./notify-runtime.mjs";
 
 export const PUBLIC_NTFY_URL = "https://ntfy.sh";
 
@@ -52,7 +53,8 @@ export function sanitizeTopicPrefix(prefix, fallback = "cli-ping") {
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "-")
     .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
   return cleaned || fallback;
 }
 
@@ -63,14 +65,17 @@ export function generateTopic(prefix = "cli-ping") {
   return `${cleanPrefix}-${hex}`;
 }
 
-/** Validate and normalize a custom ntfy server base URL. */
+/** ntfy topic names: letters, digits, `_` and `-`, at most 64 characters. */
+export function isValidTopic(topic) {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(String(topic || ""));
+}
+
+/** Validate and normalize a custom ntfy server base URL. Credentials in the URL are rejected. */
 export function normalizeServerUrl(input) {
   const trimmed = String(input || "").trim();
   if (!trimmed || /\s/.test(trimmed)) return null;
 
-  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
-    ? trimmed
-    : `http://${trimmed}`;
+  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`;
 
   let parsed;
   try {
@@ -78,14 +83,34 @@ export function normalizeServerUrl(input) {
   } catch {
     return null;
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return null;
-  }
-  if (!parsed.hostname) return null;
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  if (!parsed.hostname || parsed.username || parsed.password) return null;
+  if (parsed.search || parsed.hash) return null;
   return parsed.origin + parsed.pathname.replace(/\/+$/, "");
 }
 
-/** Send a push notification via native fetch() to the configured ntfy endpoint. */
+/** True for loopback, RFC 1918, link-local, CGNAT/Tailscale and .local hosts. */
+export function isPrivateHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".local") || h === "::1" || h.startsWith("fe80:") || /^f[cd][0-9a-f]{2}:/.test(h)) {
+    return true;
+  }
+  if (h.startsWith("127.") || h.startsWith("169.254.") || isPrivateLanIpv4(h)) return true;
+  const m = /^100\.(\d+)\./.exec(h);
+  return Boolean(m && Number(m[1]) >= 64 && Number(m[1]) <= 127);
+}
+
+/** Plain HTTP to a public host exposes the topic and token in transit. */
+export function isInsecureRemoteUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" && !isPrivateHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Send a push notification with the same hardened transport the hook runtime uses. */
 export async function sendPush({
   endpoint,
   title,
@@ -94,25 +119,7 @@ export async function sendPush({
   tags = "white_check_mark",
   authToken = "",
   fetchImpl = globalThis.fetch,
+  timeoutMs = 10000,
 }) {
-  const headers = {
-    Title: title,
-    Priority: priority,
-    Tags: tags,
-  };
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
-  }
-
-  const response = await fetchImpl(endpoint, {
-    method: "POST",
-    headers,
-    body: message,
-    signal: AbortSignal.timeout(10000),
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
-  }
-  return response;
+  return sendNtfy({ endpoint, title, body: message, priority, tags, authToken, fetchImpl, timeoutMs, retries: 1 });
 }

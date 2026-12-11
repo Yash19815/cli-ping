@@ -1,0 +1,87 @@
+# Release checklist
+
+> **Update 2026-12-10.** The rows in the status table below were recorded earlier and are kept as recorded; this note supersedes them:
+> - The `npm` environment (reviewer, `v*.*.*` tags) and the npm trusted publisher are configured (environment verified read-only; the trusted publisher can only be checked on npmjs.com), but they have never published.
+> - The release path was rehearsed without publishing, 24/24 (`scripts/qualify/release-rehearsal.mjs`).
+> - Live agent checks: OpenCode only (stub model); see [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md).
+>
+> Before tagging:
+> - set the 2.0.0 date in the CHANGELOG (verify refuses "Unreleased");
+> - confirm CI is green on the final SHA;
+> - make sure independent requalification is done.
+
+Releases are cut by pushing a `vX.Y.Z` (or `vX.Y.Z-pre.N`) tag on a commit that is already on `main`. `.github/workflows/release.yml` then runs these jobs:
+
+1. **verify**: `scripts/release-check.mjs verify` requires a strict SemVer tag equal to `package.json` and a *dated* `## [X.Y.Z]` section in `CHANGELOG.md` (an "Unreleased" heading fails). The tagged commit must be an ancestor of `origin/main`. Then tests, coverage gate and package check run, and the tarball is packed **once** and uploaded as an artifact with its sha256 and npm integrity.
+2. **publish** (environment `npm`, waits for approval): re-checks that the tag still points at the verified commit, downloads the artifact, verifies its sha256, and publishes **that file** through trusted publishing (OIDC, no token, automatic provenance). Pre-releases go to the `next` dist-tag, others to `latest`.
+3. **github-release**: creates the release (marked pre-release when applicable) with the changelog section as notes.
+
+**Recovery.** Every job can be re-run from the Actions tab. If the version is already on npm with the identical tarball, publish succeeds without publishing again; if npm has *different* contents for that version, it fails and you release the next patch version. The GitHub release is created only if it does not exist yet.
+
+**Validation of the workflow itself.** CI runs a pinned, checksum-verified `actionlint` on every PR, and `test/release.test.mjs` tests the release gates and rejects plain YAML scalars that contain `: `. A green PR check is not a release rehearsal: the publish path itself has not run (nothing has been published to test it).
+
+Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](MAINTAINER_SETUP.md).
+
+## 2.0.0 status
+
+| Item | Status |
+|---|---|
+| `package.json` version | `2.0.0` (not tagged, not published) |
+| CHANGELOG | `## [2.0.0] — Unreleased`; the release gate fails until you set the date |
+| Tests and coverage on the Windows dev machine | see [FINAL_VALIDATION_REPORT.md](FINAL_VALIDATION_REPORT.md) for the exact SHA, counts and coverage |
+| CI on Linux, macOS and Windows | runs on PR #6; check every workflow (not only the required checks) before you tag |
+| Release workflow | parses (PyYAML) and is linted by actionlint in CI; never executed end to end |
+| Package check | 26 files, about 55 kB packed, 0 dependencies, installs and runs from the tarball |
+| npm trusted publisher and `npm` environment | **manual: not configured yet** |
+| Live agent checks | **none yet**; see the table below |
+| Independent requalification | **pending**: see [REQUALIFICATION_HANDOFF.md](REQUALIFICATION_HANDOFF.md) |
+| npm `latest` today | `1.0.3`; 1.1.0 was tagged but never published |
+
+## Steps
+
+```sh
+git switch main && git pull                 # after the PR is merged
+npm test && npm run coverage && npm run check:package
+# edit CHANGELOG.md: "## [2.0.0] — 2026-MM-DD"
+git commit -am "chore(release): v2.0.0" && git push origin main
+git tag -s v2.0.0 -m "v2.0.0"               # -a if you do not sign tags
+git push origin v2.0.0
+# approve the "npm" deployment in the Actions tab
+```
+
+Afterwards:
+
+- `npm view cli-ping@2.0.0 dist.attestations` shows the provenance attestation.
+- `npm view cli-ping@2.0.0 dist.integrity` equals the `integrity` output of the verify job.
+- `npx cli-ping@2.0.0 --version` prints `2.0.0`.
+- Announce the release only after these checks succeed (see [LAUNCH_PLAN.md](https://github.com/Yash19815/cli-ping/blob/main/docs/LAUNCH_PLAN.md)).
+
+**Never** move or re-push an existing tag (publish refuses a moved tag). If a release is broken, publish `2.0.1`. Use `npm deprecate` instead of `npm unpublish`.
+
+## Manual verification per agent (fill in before announcing "verified")
+
+Test the candidate from the checkout or its tarball, not `npx`. A throwaway `CLI_PING_HOME` alone does not isolate agent configs; the steps are in [DEMO.md](DEMO.md#live-agent-check-also-fills-the-compatibility-matrix).
+
+| Agent | Version | OS | Done | Input/permission | No duplicates | Tester |
+|---|---|---|---|---|---|---|
+| Claude Code | | | | | | |
+| OpenAI Codex CLI | | | | | | |
+| Gemini CLI | | | | | | |
+| GitHub Copilot CLI | | | | | | |
+| Cursor CLI | | | | | | |
+| Qoder CLI | | | | | | |
+| OpenCode | | | | | | |
+| Pi Coding Agent | | | | | | |
+
+Copy the completed rows into the *Level* column of [AGENT_COMPATIBILITY.md](AGENT_COMPATIBILITY.md).
+
+## Distribution channels
+
+| Channel | Evaluation | Recommendation |
+|---|---|---|
+| **npm / npx** | Already the primary channel. Works on every OS that has Node 20+ and needs no extra packaging. Trusted publishing adds provenance. | Keep as the primary channel. |
+| **Homebrew** | A personal tap (`Yash19815/homebrew-tap`) with a formula that `depends_on "node"` and installs the npm tarball is straightforward. homebrew-core would need notability (stars and usage) that the project does not have yet. Each release needs a formula bump, which a workflow could automate. | Optional later, once there is demand. Not worth the maintenance yet. |
+| **Scoop** | A bucket manifest that depends on `nodejs` and shims `bin/cli-ping.mjs` is simple; the update can be automated with `checkver`/`autoupdate` from the npm registry. | Optional later, Windows-only. Lower priority than Homebrew. |
+| **WinGet** | Expects an installer or a portable executable. A Node script package would need a Node single-executable build (SEA) per architecture, plus code signing to avoid SmartScreen warnings. | Not recommended until there is a reason to ship a standalone binary. |
+
+None of these channels removes the dependency on Node.js, which is required in any case to run the hook runtime.

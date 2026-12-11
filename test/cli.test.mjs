@@ -1,3 +1,4 @@
+import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -56,7 +57,7 @@ test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", a
     const answers = ["", "2", "http://127.0.0.1:1", "", "dev", "15"].join("\n");
     const setup = await runAsync([], {
       input: answers,
-      env: { CLI_PING_HOME: home, NO_COLOR: "1" },
+      env: { ...homeEnv(home), NO_COLOR: "1" },
     });
 
     assert.equal(setup.status, 0, setup.stderr);
@@ -83,11 +84,13 @@ test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", a
 
     // --status
     const status = spawnSync(process.execPath, [CLI_BIN, "--status"], {
-      env: { ...process.env, CLI_PING_HOME: home, NO_COLOR: "1" },
+      env: { ...process.env, ...homeEnv(home), NO_COLOR: "1" },
       encoding: "utf8",
     });
     assert.equal(status.status, 0);
-    assert.ok(status.stdout.includes(cfg.topic));
+    // The topic is a secret on public ntfy: status shows only a masked form.
+    assert.ok(!status.stdout.includes(cfg.topic));
+    assert.ok(status.stdout.includes(`${cfg.topic.slice(0, 4)}…${cfg.topic.slice(-4)}`));
     assert.ok(status.stdout.includes("Claude Code"));
     assert.ok(status.stdout.includes("[configured]"));
 
@@ -96,7 +99,7 @@ test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", a
       process.execPath,
       [CLI_BIN, "--uninstall", "--yes"],
       {
-        env: { ...process.env, CLI_PING_HOME: home, NO_COLOR: "1" },
+        env: { ...process.env, ...homeEnv(home), NO_COLOR: "1" },
         encoding: "utf8",
       }
     );
@@ -108,6 +111,38 @@ test("cli-ping interactive wizard, --status, and --uninstall work end-to-end", a
       fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8")
     );
     assert.equal(claudeAfter.hooks, undefined);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("wizard: exact topic, cleared token, detailed privacy needs confirmation, re-run keeps topic", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-wiz-"));
+  const cfgPath = path.join(home, ".cli-ping", "config.json");
+  const env = { ...homeEnv(home), NO_COLOR: "1", CLI_PING_TOKEN: "" };
+  try {
+    // agents: none | server: self-hosted, existing URL, token "-" | topic: =exact | min 0 | privacy 3 + yes
+    let r = await runAsync([], { input: ["none", "", "2", "2", "http://127.0.0.1:1", "-", "=my_exact-topic", "0", "3", "y"].join("\n"), env });
+    assert.equal(r.status, 0, r.stderr);
+    let cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    assert.equal(cfg.topic, "my_exact-topic");
+    assert.equal(cfg.privacy, "detailed");
+    assert.equal(cfg.minSeconds, 0);
+    assert.deepEqual(cfg.agents, []);
+    assert.equal(cfg.authToken, undefined);
+
+    // Same server, Enter keeps topic; declining the detailed warning falls back to standard.
+    r = await runAsync([], { input: ["none", "", "2", "2", "http://127.0.0.1:1", "", "", "", "3", "n"].join("\n"), env });
+    assert.equal(r.status, 0, r.stderr);
+    cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    assert.equal(cfg.topic, "my_exact-topic");
+    assert.equal(cfg.privacy, "standard");
+
+    // Invalid exact topic is rejected without touching the saved config.
+    r = await runAsync([], { input: ["none", "", "2", "2", "http://127.0.0.1:1", "", "=bad topic!", "", ""].join("\n"), env });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Invalid topic/);
+    assert.equal(JSON.parse(fs.readFileSync(cfgPath, "utf8")).privacy, "standard");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -152,17 +187,20 @@ test("cli-ping dispatches live HTTP push notifications for wizard (with toggle) 
 
     const setup = await runAsync([], {
       input: answers,
-      env: { CLI_PING_HOME: home, NO_COLOR: "1" },
+      env: { ...homeEnv(home), NO_COLOR: "1" },
     });
     assert.equal(setup.status, 0, setup.stderr);
     assert.equal(received.length, 1);
     assert.match(received[0].url, /^\/work-[0-9a-f]{16}$/);
     assert.equal(received[0].headers.authorization, "Bearer secret-token");
     assert.equal(received[0].headers.title, "cli-ping Setup Complete");
-    assert.equal(fs.existsSync(path.join(home, ".codex", "config.toml")), true);
+    // Codex is configured through native lifecycle hooks since v2.
+    assert.equal(fs.existsSync(path.join(home, ".codex", "hooks.json")), true);
+    // IR-19: Codex skips new or changed hooks until the user trusts them in /hooks.
+    assert.ok(/Codex CLI.*open `.hooks` and trust the cli-ping hooks/.test(setup.stdout), setup.stdout);
 
     const testCmd = await runAsync(["--test"], {
-      env: { CLI_PING_HOME: home, NO_COLOR: "1" },
+      env: { ...homeEnv(home), NO_COLOR: "1" },
     });
     assert.equal(testCmd.status, 0, testCmd.stderr);
     assert.equal(received.length, 2);

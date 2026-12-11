@@ -83,7 +83,8 @@ export async function promptLine(question, defaultValue = "") {
     const trimmed = answer.trim();
     return trimmed || defaultValue;
   } catch {
-    return defaultValue;
+    // Ctrl+C (or a closed terminal) cancels the whole command; never continue with the default.
+    throw new Error("ABORTED");
   } finally {
     rl.close();
   }

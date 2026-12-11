@@ -1,0 +1,45 @@
+# Dependencies (the package has none; this guards against an accidental install)
+node_modules/
+
+# Build and test output
+/coverage/
+/dist/
+/site/
+*.tgz
+
+# Python (documentation site build)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs and temporary files
+*.log
+*.tmp
+.playwright-mcp/
+
+# Secrets
+.env
+.env.*
+.npmrc
+
+# Local agent settings and backups written by cli-ping or its runbook
+.claude/settings.local.json
+*.cli-ping.bak
+*.cli-ping-recovery-*
+/ruleset-main-backup.json
+
+# Local design references
+/reference/
+
+# Private, never committed
+/independent-review/
+
+# Generated from assets/social-preview.svg and uploaded by hand in GitHub settings
+/assets/social-preview.png
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

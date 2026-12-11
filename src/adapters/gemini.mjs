@@ -1,64 +1,35 @@
 import path from "node:path";
 import {
-  detectByBinaryOrDir,
-  getHomeDir,
+  agentDir,
+  defineAdapter,
   hasNestedSettingsHooks,
-  mergeNestedSettingsHooks,
-  unmergeNestedSettingsHooks,
+  planNestedSettingsHooks,
+  planUnmergeNestedSettingsHooks,
 } from "./shared.mjs";
 
-const EVENTS = {
-  BeforeAgent: "Start",
-  AfterAgent: "Done",
-  Notification: "Input",
+// https://geminicli.com/docs/hooks/reference/ — timeout is in milliseconds and
+// stdout must be JSON only, hence --json-stdout.
+export const EVENTS = {
+  BeforeAgent: { event: "Start", matcher: "*", name: "cli-ping-start", timeout: 20000 },
+  AfterAgent: { event: "Done", matcher: "*", name: "cli-ping-done", timeout: 20000 },
+  Notification: { event: "Input", matcher: "*", name: "cli-ping-input", timeout: 20000 },
 };
 
-function getTargetPath(homeDir) {
-  return path.join(getHomeDir(homeDir), ".gemini", "settings.json");
-}
+// GEMINI_CLI_HOME replaces the home directory that holds .gemini (docs/reference/configuration.md).
+const configDir = (home) => path.join(agentDir(home, "GEMINI_CLI_HOME"), ".gemini");
+const targetPath = (home) => path.join(configDir(home), "settings.json");
 
-function isConfigured(homeDir) {
-  return hasNestedSettingsHooks(getTargetPath(homeDir), Object.keys(EVENTS));
-}
-
-export default {
+export default defineAdapter({
   id: "gemini",
   name: "Gemini CLI",
-  configDisplay: "~/.gemini/settings.json",
+  configDisplay: "~/.gemini/settings.json (or $GEMINI_CLI_HOME/.gemini)",
+  configDirEnv: "GEMINI_CLI_HOME",
   reloadHint: "Restart your active `gemini` session",
-  targetPath: getTargetPath,
-  isConfigured,
-  detect(homeDir, envPath) {
-    const home = getHomeDir(homeDir);
-    return detectByBinaryOrDir(
-      ["gemini"],
-      path.join(home, ".gemini"),
-      () => isConfigured(home),
-      envPath
-    ).detected;
-  },
-  detectDetail(homeDir, envPath) {
-    const home = getHomeDir(homeDir);
-    return detectByBinaryOrDir(
-      ["gemini"],
-      path.join(home, ".gemini"),
-      () => isConfigured(home),
-      envPath
-    );
-  },
-  install(homeDir, notifyScriptPath) {
-    return mergeNestedSettingsHooks(
-      getTargetPath(homeDir),
-      EVENTS,
-      this.name,
-      notifyScriptPath,
-      { includeMatcher: true, jsonStdout: true }
-    );
-  },
-  uninstall(homeDir) {
-    return unmergeNestedSettingsHooks(
-      getTargetPath(homeDir),
-      Object.keys(EVENTS)
-    );
-  },
-};
+  binaries: ["gemini"],
+  configDir,
+  targetPath,
+  isConfigured: (home) => hasNestedSettingsHooks(targetPath(home), Object.keys(EVENTS)),
+  planInstall: (home, runner) =>
+    planNestedSettingsHooks(targetPath(home), EVENTS, "Gemini CLI", runner, { jsonStdout: true }),
+  planUninstall: (home) => planUnmergeNestedSettingsHooks(targetPath(home), Object.keys(EVENTS)),
+});

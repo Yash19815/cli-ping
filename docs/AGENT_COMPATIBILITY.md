@@ -1,0 +1,120 @@
+# Agent compatibility
+
+> **Live results 2026-12-10** ([EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md)).
+>
+> OpenCode is **LIVE PASS (stub model)** on V1 1.3.17 and 1.19.6 and on V2 2.4.5 and 2.5.0:
+> - **V2** runs a turn as `session.execution.started` … `succeeded|failed` and emits no `session.status` or `session.idle`. The plugin follows the execution events.
+> - **V1** ends a failed turn with `session.error` followed by two `session.idle` events, and cli-ping sends one alert for it.
+> - **V1 1.3.17** also loads the plugin, so the source-based minimum of 1.18.29 below is conservative.
+> - **`opencode run`** exits without waiting for plugins, and V2 kills its process tree. Since `737c8b1`, cli-ping uses a short-lived detached Node sender; live 14/14 on all four builds (2026-12-11, Windows only, local stub model). Delivery is best effort and bounded: if process-tree termination occurs before the sender starts and re-spawns, delivery can be lost. Run setup again to update an installed plugin.
+>
+> Owner-verified on the existing installation: Claude Code completion, Codex completion and hook trust prompt, and physical iPhone delivery through public ntfy.sh. These are not independent fresh-install tests. Permission-request delivery and self-hosted iPhone delivery remain unconfirmed. Gemini and Copilot are detected, but neither has live lifecycle evidence. Cursor, Qoder and Pi also lack live lifecycle qualification.
+
+The hook registrations below were checked against upstream documentation on **2026-12-07**; OpenCode, Codex, Pi and the config-dir overrides were rechecked against upstream source and docs on **2026-12-09** during the independent-audit remediation ([AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md)). Agents change their hook APIs often. If an agent behaves differently from this table, please open an issue that includes the agent version.
+
+## Verification levels
+
+| Level | Meaning |
+|---|---|
+| **Source** | Checked against the agent's published source at a named version (loader, event schema or path resolution). |
+| **Spec** | Event names, file format and payload fields match the cited upstream documentation. |
+| **Mock-tested** | Install, idempotent re-install, preservation of unrelated config, uninstall and the runtime's handling of the documented payload are covered by automated tests (`test/adapters.test.mjs`, `test/compat.test.mjs`, `test/security.test.mjs`, `test/opencode.test.mjs`, `test/agent-dirs.test.mjs`). The real agent was not started. |
+| **Live** | Confirmed against a running agent build by a maintainer or contributor. Record the version in the table. |
+
+Live evidence covers the owner observations above and implementation-side Windows OpenCode stub-model runs. Other capabilities in this table describe registered hooks and mock coverage, not live certification. `docs/RELEASE_CHECKLIST.md` contains a manual check per agent.
+
+## Capability matrix
+
+✓ = supported and wired · — = the agent offers no suitable event · ◐ = partial, see notes
+
+| Agent | Start | Done | Input / question | Permission | Error | Session ID | Duration filter | Level |
+|---|---|---|---|---|---|---|---|---|
+| Claude Code | ✓ `UserPromptSubmit` | ✓ `Stop` | ✓ `Notification` (`elicitation_*`, `agent_needs_input`) | ✓ `Notification` (`permission_prompt`) | ✓ `StopFailure` | ✓ `session_id` | ✓ | Spec, Mock-tested |
+| OpenAI Codex CLI | ✓ `UserPromptSubmit` | ✓ `Stop` | — | ✓ `PermissionRequest` | — | ✓ `session_id` | ✓ | Spec, Mock-tested; hooks need trust in `/hooks` |
+| Gemini CLI | ✓ `BeforeAgent` | ✓ `AfterAgent` | ◐ `Notification` | ✓ `Notification` (`ToolPermission`) | — | ✓ `session_id` | ✓ | Spec, Mock-tested |
+| GitHub Copilot CLI | ✓ `userPromptSubmitted` | ✓ `agentStop` | ✓ `notification` (`elicitation_dialog`) | ✓ `notification` (`permission_prompt`) | ✓ `errorOccurred` (non-recoverable only) | ✓ `sessionId` | ✓ | Spec, Mock-tested |
+| Cursor CLI | ◐ `beforeSubmitPrompt` (unverified for the CLI) | ✓ `stop` (`completed`) | — | — | ✓ `stop` (`status: error`) | ✓ `conversation_id` | ✓ | Spec (IDE docs only), Mock-tested |
+| Qoder CLI | ✓ `UserPromptSubmit` | ✓ `Stop` | ✓ `Notification` | ✓ `Notification` | — | ✓ `session_id` | ✓ | Spec, Mock-tested |
+| OpenCode V2 (2.4.5, 2.5.0) | ✓ `session.execution.started` | ✓ `session.execution.succeeded` | — | ✓ `permission.asked` | ✓ `session.execution.failed` | ✓ `sessionID` | ✓ | Live 14/14 each, Windows stub model; Mock-tested |
+| OpenCode V1 (1.3.17, 1.19.6 tested) | ✓ user `message.updated` / `session.status` busy | ✓ `session.idle` | — | ✓ `permission.asked` / pending `permission.updated` | ✓ `session.error` | ✓ `sessionID` | ✓ | Live 14/14 each, Windows stub model; Mock-tested |
+| Pi Coding Agent | ✓ `agent_start` | ✓ `agent_settled` | ✓ `ui_prompt_start` | ✓ `ui_prompt_start` | — | ✓ `getSessionId()` | ✓ | Spec, Source (extension dir), Mock-tested |
+| Any other CLI | ✓ `cli-ping notify --event start` | ✓ `done` | ✓ `input` | ✓ `input` | ✓ `error` | optional `--session` | ✓ with `--session` | Mock-tested ([INTEGRATIONS.md](INTEGRATIONS.md)) |
+
+**Timing.** The runtime bounds each HTTP attempt by `timeoutMs` (5 s by default, at most 15 s) with at most 2 retries, and never sleeps after the final attempt. The hook always exits `0`. How the agent schedules the hook differs:
+
+| Agent | Hook timeout cli-ping sets | Notes |
+|---|---|---|
+| Claude Code, Codex | `timeout: 20` (s) | command hook, run synchronously by the agent |
+| Gemini CLI | `timeout: 20000` (ms) | command hook |
+| Copilot CLI | `timeoutSec: 20` | command hook |
+| Cursor CLI, Qoder CLI | none (agent default) | the format has no per-hook timeout field cli-ping sets; the runtime's own budget applies |
+| OpenCode | none | Start stays in-process; other events use a short-lived Node sender with the runtime delivery budget, plus process startup/scheduling time |
+| Pi | none | in-process extension awaits the runtime |
+
+Claude Code offers `async: true`, but async hooks are killed in non-interactive (`-p`) mode, so cli-ping does not use it. Whether an agent delivers its own notification events synchronously is up to the agent.
+
+**Model-context pollution.** Claude Code, Codex and Qoder append plain stdout from `UserPromptSubmit` to the model context, so the runtime never writes to stdout. Agents that require JSON on stdout (Codex, Gemini, Copilot and Cursor) get the flag `--json-stdout`, and the runtime prints exactly `{}`.
+
+## Per-agent notes
+
+### Claude Code — <https://code.claude.com/docs/en/hooks>
+
+- The file is `$CLAUDE_CONFIG_DIR/settings.json`, by default `~/.claude/settings.json` (the variable is used as given; `~` is not expanded). cli-ping merges a `hooks` entry with `timeout: 20` and leaves the other keys and hooks untouched.
+- The `Notification` matcher is `permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input`. Other notification types are excluded for these reasons:
+  - `idle_prompt` fires about 60 s after every finished turn and would duplicate *Done*.
+  - The `auth_*`, `quota_*`, `agent_completed` and `plugin_notification` types do not need you.
+- `PermissionRequest` is **not** registered. It fires immediately, and `Notification(permission_prompt)` fires about 6 s later only if the prompt is still open. Registering both would send two alerts.
+- Subagent events (`SubagentStop`) are not registered. `Stop` fires once per main-agent turn.
+- `StopFailure` (API error, rate limit) becomes *Error*, with the error type as a subtype.
+
+### OpenAI Codex CLI — <https://learn.chatgpt.com/docs/hooks> (redirected from developers.openai.com/codex)
+
+- The file is `$CODEX_HOME/hooks.json`, by default `~/.codex/hooks.json` (same nested format as Claude). Lifecycle hooks are enabled by default.
+- **Trust.** Codex skips new or changed hooks until you review and trust them in `/hooks`. Setup prints this step; without it no Codex notification arrives. No official minimum Codex version for this hooks format was found, so none is claimed.
+- cli-ping 1.x used the top-level `notify` program in `config.toml`. On upgrade, cli-ping removes only its own `notify` line and restores your previous `notify` value if 1.x had backed it up. Other TOML content is untouched.
+- Codex has no notification event for questions. A question ends the turn, so it arrives as *Done*.
+
+### Gemini CLI — <https://geminicli.com/docs/hooks/reference/>
+
+- The file is `$GEMINI_CLI_HOME/.gemini/settings.json`, by default `~/.gemini/settings.json`. Hook `timeout` is in milliseconds (cli-ping uses 20000).
+- `BeforeAgent` and `AfterAgent` fire once per user turn. `Notification` currently carries `ToolPermission` events.
+
+### GitHub Copilot CLI — <https://docs.github.com/en/copilot/reference/hooks-configuration>
+
+- The file is `$COPILOT_HOME/hooks/cli-ping.json`, by default `~/.copilot/hooks/cli-ping.json` (`{version: 1, hooks: {...}}`), which has both `bash` and `powershell` commands and `timeoutSec: 20`.
+- 1.x used `sessionEnd`, which fires only when the CLI exits. 2.0 uses `agentStop` (per turn) and removes the old entry.
+- `errorOccurred` with `recoverable: true` is ignored. Notification types `agent_idle`, `agent_completed` and `shell_*completed` are ignored to avoid duplicates.
+- All supported agent config directory overrides are honoured by setup, `--status`, `--doctor` and `--uninstall`. `--doctor` reports each agent's effective config directory and whether it came from the default or its override variable. The displayed directory comes from the same adapter resolver used by setup.
+
+### Cursor CLI — <https://cursor.com/docs/agent/hooks> (the page redirected to docs.grok.com during research)
+
+- The file is `~/.cursor/hooks.json` (`{version: 1, hooks: {...}}`).
+- The documentation describes the hooks of the Cursor **IDE agent**. Whether `cursor-agent` (CLI) runs the same hooks could not be confirmed. Treat this integration as unverified until someone reports a Live check.
+- `stop` with `status: aborted` (the user pressed Stop) is ignored, and `status: error` becomes *Error*.
+- `beforeSubmitPrompt` receives `{}`. The documentation does not say whether an omitted `continue` defaults to `true`. If prompts are blocked after installation, report it and run `cli-ping --uninstall`.
+
+### Qoder CLI — <https://docs.qoder.com/extensions/hooks.md>, <https://www.alibabacloud.com/help/en/lingma/qodercli-cn/user-guide/hook>
+
+- The file is `~/.qoder/settings.json`, using the Claude-compatible format and events.
+- The English documentation mainly covers the IDE. The CLI event list was checked against the Alibaba Cloud CLI guide.
+
+### OpenCode — <https://opencode.ai/docs/plugins/>
+
+- The file is `$XDG_CONFIG_HOME/opencode/plugins/cli-ping.js`, by default `~/.config/opencode/plugins/cli-ping.js`. `OPENCODE_CONFIG_DIR` adds a directory rather than replacing this one, so it is not used. cli-ping writes this file and marks it `Managed by cli-ping`, and it never overwrites a file without that marker.
+- The file default-exports one plain object `{ id, setup, server }` with no imports from OpenCode (`Plugin.define` is an identity helper in the reviewed source):
+  - **V2**: `setup(ctx)` subscribes to `session.execution.started`, `session.execution.succeeded`, `session.execution.failed` and `permission.asked`, and returns an abort cleanup. Legacy status/step events do not end turns.
+  - **V1**: the object entrypoint's `server` loader was source-checked at 1.18.29 and loaded live by 1.3.17 and 1.19.6. Other V1 versions are not certified by these results.
+- Both paths have implementation-side Windows live stub-model evidence on the four builds listed above. Linux/macOS live OpenCode remains unverified. The detached sender's escape scheduling window prevents guaranteed delivery.
+- The session ID comes from `sessionID`. When no session ID is present, the runtime never merges the events with another session's.
+
+### Pi Coding Agent — <https://raw.githubusercontent.com/badlogic/pi-mono/main/packages/coding-agent/docs/extensions.md>
+
+- The file is `$PI_CODING_AGENT_DIR/extensions/cli-ping.js`, by default `~/.pi/agent/extensions/cli-ping.js` (managed file, as with OpenCode). A leading `~` in the variable is expanded, as Pi itself does.
+- `agent_start` can repeat on retries, so it is sent with `preserve_existing` and the first start time is kept. `agent_settled` marks the final end of a turn.
+
+## Session isolation limits
+
+- Each state key is `agent-id` + `sha256(session id)[:16]`. Two agents that report the same session ID can therefore never collide.
+- If an agent sends **no** session ID, all of its concurrent sessions share one timer, so durations can be wrong. Such events are never deduplicated against each other, so none is dropped as a duplicate.
+- A completion moves the turn's timer to a `.last` file, so a repeated *Done* for the same turn keeps its real (short) duration and the minimum-duration filter still applies.
+- Duplicates are detected by an identity made of the session, the event kind, the turn start and the upstream request id (`request_id`, `tool_use_id`, `permission_id`, …), plus the message for input events. Two different approvals in one turn are both delivered; an exact repeat within `dedupSeconds` (default 10 s) is sent once, and concurrent copies are serialised by an in-flight claim.

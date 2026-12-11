@@ -1,6 +1,6 @@
 {
   "name": "cli-ping",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Zero-dependency Node.js CLI for zero-token mobile push notifications via ntfy across terminal AI coding agents.",
   "type": "module",
   "bin": {
@@ -10,10 +10,9 @@
     ".": "./src/adapters/index.mjs"
   },
   "files": [
-    "bin/",
-    "src/",
-    "README.md",
-    "LICENSE"
+    "bin/*.mjs",
+    "src/**/*.mjs",
+    "CHANGELOG.md"
   ],
   "repository": {
     "type": "git",
@@ -25,7 +24,10 @@
   },
   "scripts": {
     "start": "node ./bin/cli-ping.mjs",
-    "test": "node --test"
+    "test": "node --import ./scripts/test-env.mjs --test",
+    "coverage": "node --import ./scripts/test-env.mjs --test --experimental-test-coverage --test-coverage-exclude=test/** --test-coverage-exclude=scripts/** --test-coverage-lines=90 --test-coverage-branches=85",
+    "check:package": "node scripts/check-package.mjs",
+    "bench": "node scripts/bench.mjs"
   },
   "keywords": [
     "cli-ping",
@@ -43,6 +45,6 @@
   "author": "Yash Gedia",
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20"
   }
 }

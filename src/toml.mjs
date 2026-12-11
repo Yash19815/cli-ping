@@ -37,53 +37,57 @@ function findFirstTableLine(lines) {
   return lines.length;
 }
 
-/**
- * Locate any top-level `notify = [...]` span [startIdx, endIdxExclusive)
- * within lines[0..limit).
- */
-function findTopLevelNotifySpan(lines, limit) {
-  for (let i = 0; i < limit; i += 1) {
-    const line = lines[i];
-    if (/^\s*notify\s*=/.test(line)) {
-      let depth = 0;
-      let inString = false;
-      let escaped = false;
-      let sawBracket = false;
+const NOTIFY_KEY = /^\s*(?:notify|"notify"|'notify')\s*=/;
 
-      for (let j = i; j < limit; j += 1) {
-        const current = lines[j];
-        for (let k = 0; k < current.length; k += 1) {
-          const ch = current[k];
-          if (escaped) {
-            escaped = false;
-            continue;
-          }
-          if (inString) {
-            if (ch === "\\") escaped = true;
-            else if (ch === '"') inString = false;
-            continue;
-          }
-          if (ch === "#") break;
-          if (ch === '"') {
-            inString = true;
-          } else if (ch === "[") {
-            sawBracket = true;
-            depth += 1;
-          } else if (ch === "]") {
-            depth -= 1;
-          }
-        }
-        if (sawBracket && depth <= 0) {
-          return { start: i, end: j + 1 };
-        }
-        if (!sawBracket && j === i && !current.includes("[")) {
-          return { start: i, end: j + 1 };
-        }
+/**
+ * Scan one `notify = ...` value starting at line i. Handles basic ("...") and
+ * literal ('...') strings, comments and multi-line arrays. Multi-line strings
+ * or an array that never closes before `limit` make the span `uncertain`.
+ */
+function scanNotifySpan(lines, i, limit) {
+  let depth = 0;
+  let quote = "";
+  let escaped = false;
+  let sawBracket = false;
+  for (let j = i; j < limit; j += 1) {
+    const current = j === i ? lines[j].slice(lines[j].indexOf("=") + 1) : lines[j];
+    if (/"""|'''/.test(current)) return { start: i, end: j + 1, uncertain: true };
+    for (let k = 0; k < current.length; k += 1) {
+      const ch = current[k];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (quote === '"' && ch === "\\") escaped = true;
+        else if (ch === quote) quote = "";
+        continue;
       }
-      return { start: i, end: i + 1 };
+      if (ch === "#") break;
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === "[") {
+        sawBracket = true;
+        depth += 1;
+      } else if (ch === "]") depth -= 1;
     }
+    if (quote) return { start: i, end: j + 1, uncertain: true }; // strings cannot span lines
+    if (!sawBracket) return { start: i, end: j + 1, uncertain: false };
+    if (depth <= 0) return { start: i, end: j + 1, uncertain: depth < 0 };
   }
-  return null;
+  return { start: i, end: limit, uncertain: true };
+}
+
+/** Every top-level `notify` assignment within lines[0..limit). */
+function findTopLevelNotifySpans(lines, limit) {
+  const spans = [];
+  for (let i = 0; i < limit; i += 1) {
+    if (!NOTIFY_KEY.test(lines[i])) continue;
+    const span = scanNotifySpan(lines, i, limit);
+    spans.push(span);
+    i = span.end - 1;
+  }
+  return spans;
+}
+
+function findTopLevelNotifySpan(lines, limit) {
+  return findTopLevelNotifySpans(lines, limit)[0] || null;
 }
 
 export function hasCodexCliPingNotify(content) {
@@ -131,34 +135,34 @@ export function mergeCodexToml(existingContent, notifyScriptPath) {
 }
 
 /**
- * Remove cli-ping's `notify` line from config.toml and restore any backed-up user `notify`.
+ * Remove cli-ping's top-level `notify` from config.toml and restore the user
+ * `notify` it backed up. The backup is restored only in the same step that
+ * removes cli-ping's own notify: if the user has since set a different notify
+ * (or removed ours), their current value wins and the old backup stays a
+ * comment. A file that mentions cli-ping but cannot be read with certainty
+ * (duplicate notify keys, multi-line strings, unclosed arrays) is refused.
  */
 export function unmergeCodexToml(existingContent) {
   const clean = (existingContent || "").replace(/^\uFEFF/, "");
+  if (!isCliPingNotifyBlock(clean) && !clean.includes(BACKUP_PREFIX)) return { changed: false, content: existingContent };
   const eol = clean.includes("\r\n") ? "\r\n" : "\n";
   const lines = clean.split(/\r?\n/);
   const limit = findFirstTableLine(lines);
-  const span = findTopLevelNotifySpan(lines, limit);
-
-  let changed = false;
-  if (span) {
-    const block = lines.slice(span.start, span.end).join("\n");
-    if (isCliPingNotifyBlock(block)) {
-      lines.splice(span.start, span.end - span.start);
-      changed = true;
-    }
+  const spans = findTopLevelNotifySpans(lines, limit);
+  const refuse = (why) => {
+    throw new Error(`Codex config.toml ${why}; cli-ping will not change it. Remove the cli-ping notify line (and any "${BACKUP_PREFIX.trim()}" comments) by hand.`);
+  };
+  if (spans.length > 1) refuse("defines the top-level `notify` key more than once");
+  const span = spans[0];
+  if (span?.uncertain) refuse("has a `notify` value cli-ping cannot parse with certainty");
+  if (!span || !isCliPingNotifyBlock(lines.slice(span.start, span.end).join("\n"))) {
+    return { changed: false, content: existingContent };
   }
-
-  // Restore backed-up lines if any exist in top-level section
+  lines.splice(span.start, span.end - span.start);
   const newLimit = findFirstTableLine(lines);
   for (let i = 0; i < newLimit; i += 1) {
-    if (lines[i].startsWith(BACKUP_PREFIX)) {
-      lines[i] = lines[i].slice(BACKUP_PREFIX.length);
-      changed = true;
-    }
+    if (lines[i].startsWith(BACKUP_PREFIX)) lines[i] = lines[i].slice(BACKUP_PREFIX.length);
   }
-
-  if (!changed) return { changed: false, content: existingContent };
 
   const joined = lines.join(eol).trim();
   return {

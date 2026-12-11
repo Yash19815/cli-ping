@@ -34,6 +34,8 @@ export default {
   id: "claude",                          // stable key, stored in config.json "agents"
   name: "Claude Code",                   // passed as --agent, shown as push title prefix
   configDisplay: "~/.claude/settings.json",
+  configDirEnv: "CLAUDE_CONFIG_DIR",      // optional override used in doctor diagnostics
+  configDirInfo(homeDir) {},               // { path, source }, resolved by this adapter
   reloadHint: "Run `/exit`, then `claude --continue`",
   targetPath(homeDir) {},                // absolute path of the file this adapter writes
   isConfigured(homeDir) {},              // true if a cli-ping hook is present
@@ -93,11 +95,12 @@ Codex runs one top-level `notify` command after each turn, so only `Done` is wir
 
 ### 4. Generated JS plugins (OpenCode, Pi)
 
-These CLIs load JS modules instead of shell hooks. The adapter writes a small ESM file that imports `notifyEvent()` from `~/.cli-ping/notify.mjs` by `file://` URL. It calls `notifyEvent()` in-process and swallows every error. Uninstall deletes the file. Detection of "configured" is the file existing.
+These CLIs load JS modules instead of shell hooks. The adapter writes a small ESM file that imports `notifyEvent()` from `~/.cli-ping/notify.mjs` by `file://` URL. It calls `notifyEvent()` in-process and swallows every error. The OpenCode file default-exports one object with both a V2 `setup` and a V1 `server` function; repeated events are deduplicated by the runtime's per-request identity, not by the plugin. Uninstall deletes the file. Detection of "configured" is the file existing.
 
 | Plugin | Start | Done | Input |
 | :--- | :--- | :--- | :--- |
-| OpenCode | `session.created`. Also user `message.updated` or `session.status` busy, with `preserve_existing` | `session.idle`, `session.execution.succeeded`. Deduped per session within 2 s | `permission.asked`, or `permission.updated` while pending |
+| OpenCode V2 (`setup`, `ctx.event.subscribe`) | `session.execution.started` | `session.execution.succeeded` (Error: `session.execution.failed`; `interrupted` is ignored) | `permission.asked` |
+| OpenCode V1 (`server` hook; live: 1.3.17, 1.19.6) | user `message.updated`, or `session.status` busy | `session.idle`, except after `session.error` until the next busy (Error: `session.error`) | `permission.asked`, or `permission.updated` while pending |
 | Pi | `agent_start` | `agent_settled` | — |
 
 Older Node versions treat a `.js` file as CommonJS unless a nearby `package.json` says `"type": "module"`. The generated files use `export`, so the host CLI must load them as ESM. The tests create that `package.json` before importing them.

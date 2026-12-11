@@ -1,0 +1,40 @@
+name: Agent compatibility report
+description: Report a live test of cli-ping with a real agent (works or not)
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: Steps are in [docs/DEMO.md](https://github.com/Yash19815/cli-ping/blob/main/docs/DEMO.md#live-agent-check-also-fills-the-compatibility-matrix). Thank you, this is the most useful contribution right now.
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options: [Claude Code, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI, Cursor CLI, Qoder CLI, OpenCode, Pi Coding Agent]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Agent version
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: cli-ping version and OS
+    validations:
+      required: true
+  - type: checkboxes
+    id: results
+    attributes:
+      label: Results
+      options:
+        - label: "Task finished" arrived after a task longer than minSeconds
+        - label: No "finished" alert for a short task
+        - label: "Needs your input" arrived for a permission prompt or question
+        - label: No duplicate alerts
+        - label: Agent behaviour was unchanged (no extra output, no blocked prompts)
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes / problems
