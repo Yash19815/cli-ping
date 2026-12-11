@@ -15,7 +15,7 @@ This approval supersedes the historical pending-approval statements below. It do
 - All documented authentication, trusted-client and outbound restrictions remain applicable.
 - Existing installations are not automatically migrated.
 - Upstream patch availability must be monitored.
-- First real npm OIDC publication remains pending.
+- First real npm OIDC publication succeeded on December 11, 2026.
 
 ### Final security disposition
 
@@ -34,7 +34,7 @@ Production candidate merged into main: 1447c0f.
 Main CI, Pages, CodeQL, Security scan and Scorecard workflows passed.
 The owner verified HTTP 200 from the deployed website.
 
-Remaining release gates: final release-preparation CI, trusted-publisher confirmation, tagging, authorized publication and provenance verification.
+Release completion: final main CI passed at cae53fc. GitHub Actions run 48735041486 published 2.0.0 through trusted publishing. Registry integrity matched the verified tarball, SLSA v1 provenance metadata was present, and isolated Windows npx execution returned 2.0.0.
 
 The original remediation record follows unchanged for historical traceability.
 

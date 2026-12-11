@@ -15,10 +15,10 @@
 > - Five integrations remain pending live lifecycle qualification.
 > - Restricted ntfy residual risk explicitly approved by the owner.
 > - Six reviewed CodeQL alerts remain open; six historical alerts are fixed.
-> - npm environment configured; trusted-publisher entry must be reconfirmed before tagging.
-> - npm latest remains 1.0.3 until publication succeeds.
+> - npm environment and trusted publishing successfully exercised during publication.
+> - npm latest is 2.0.0; registry integrity matches the verified release tarball.
 > - All release preparation changes must pass through a pull request.
-> - Actual OIDC publication and provenance verification remain pending.
+> - OIDC publication succeeded in workflow 48735041486. SLSA v1 provenance metadata is present, and isolated Windows npx execution returned 2.0.0.
 
 
 > **Update 2026-12-10.** The rows in the status table below were recorded earlier and are kept as recorded; this note supersedes them:

@@ -68,7 +68,7 @@
         <h1 id="hero-title">Stop watching your terminal.<span>Let your AI agent ping you.</span></h1>
         <p class="lead">Get notified on your phone when Claude Code, Codex, Gemini, or other AI coding agents finish a task or need your attention. No extra LLM tokens. No npm dependencies.</p>
         <div class="hero-actions">{{ install('hero-install') }}<a class="button" href="{{ config.repo_url }}">View on GitHub</a></div>
-        <p class="version-note"><a href="https://www.npmjs.com/package/cli-ping">npm: 1.0.3</a> · <a href="{{ 'guide/#try-the-200-candidate' | url }}">2.0.0 candidate: run from a checkout</a></p>
+        <p class="version-note"><a href="https://www.npmjs.com/package/cli-ping">npm: 2.0.0</a> · <a href="{{ 'guide/#run-from-source' | url }}">Source installation</a></p>
         <ul class="facts"><li>MIT licensed</li><li>8 supported adapters</li><li>Zero npm dependencies</li><li>Zero extra LLM tokens</li></ul>
       </div>
       <div class="hero-demo" role="group" aria-label="Simulated terminal and phone demonstration">
@@ -118,7 +118,7 @@
         <article class="card feature">{{ icon('phone') }}<h3>Mobile push notifications</h3><p>Supported completion, input and error events reach your ntfy client on Android or iOS.</p><div class="feature-sample"><span class="dot" aria-hidden="true"></span> ntfy · iOS &amp; Android</div></article>
         <article class="card feature">{{ icon('server') }}<h3>Your endpoint</h3><p>Use public ntfy.sh or a separately secured self-hosted ntfy server.</p><div class="feature-sample"><code>cli-ping → ntfy → phone</code></div></article>
         <article class="card feature">{{ icon('shield') }}<h3>Respect existing settings</h3><p>Preview changes, back up agent configs, and preserve unrelated settings and hooks.</p><div class="feature-sample"><code>cli-ping --dry-run</code></div></article>
-        <article class="card feature">{{ icon('terminal') }}<h3>Cross-platform</h3><p>One Node.js CLI for Windows, macOS and Linux. The candidate requires Node.js 20+.</p><div class="feature-sample"><code>Windows · macOS · Linux</code></div></article>
+        <article class="card feature">{{ icon('terminal') }}<h3>Cross-platform</h3><p>One Node.js CLI for Windows, macOS and Linux. Requires Node.js 20+.</p><div class="feature-sample"><code>Windows · macOS · Linux</code></div></article>
       </div>
     </div>
   </section>
@@ -127,7 +127,7 @@
     <div class="container"><div class="section-heading"><h2 id="how-title">From terminal to phone.<br>Automatically.</h2></div>
       <ol class="flow"><li>AI coding agent</li><li>Lifecycle hook</li><li><code>cli-ping</code></li><li><code>ntfy</code></li><li>Your phone</li></ol>
       <div class="steps grid">
-        <div><p class="eyebrow">Step 01 — Install</p><h3>Run the setup CLI</h3>{{ install('step-install') }}<p class="small muted">This installs the published 1.0.3. <a href="{{ 'guide/#try-the-200-candidate' | url }}">Try unreleased 2.0.0 from a checkout</a>.</p></div>
+        <div><p class="eyebrow">Step 01 — Install</p><h3>Run the setup CLI</h3>{{ install('step-install') }}<p class="small muted">This installs the latest published release. <a href="{{ 'guide/#run-from-source' | url }}">Run from source instead</a>.</p></div>
         <div><p class="eyebrow">Step 02 — Connect</p><h3>Select your agents</h3><p>Choose installed agents, your ntfy server and privacy level. Subscribe to the generated topic in the <a href="https://ntfy.sh/docs/subscribe/phone/">ntfy phone app</a>. Restart agent sessions; trust Codex hooks in <code>/hooks</code>.</p></div>
         <div><p class="eyebrow">Step 03 — Get notified</p><h3>Step away from the terminal</h3><p>Receive supported lifecycle notifications. Tune minimum duration, quiet hours and per-agent switches with <a href="{{ 'CONFIGURATION/' | url }}">configuration commands</a>.</p></div>
       </div><p class="small muted section-note">Notification delivery runs outside the AI model’s context window. Reachability, client settings and agent behavior still affect delivery.</p>
@@ -135,37 +135,37 @@
   </section>
 
   <section class="section" id="interactive-demo" aria-labelledby="demo-title">
-    <div class="container"><div class="section-heading"><h2 id="demo-title">See cli-ping in action.</h2><p>Simulated browser preview of candidate commands. No backend, credentials, or real notifications.</p></div>
+    <div class="container"><div class="section-heading"><h2 id="demo-title">See cli-ping in action.</h2><p>Simulated browser preview of cli-ping commands. No backend, credentials, or real notifications.</p></div>
       <div class="demo-grid grid">
         <div class="terminal command-demo">
           <div class="command-controls" role="group" aria-label="Preview CLI command" hidden>{% for id, label in [('setup','Setup'),('status','Status'),('test','Test notification'),('uninstall','Uninstall')] %}<button type="button" data-command="{{ id }}" aria-pressed="{{ 'true' if id == 'setup' else 'false' }}">{{ label }}</button>{% endfor %}</div>
-          <div id="command-setup" class="command-panel"><pre tabindex="0"><code><span class="prompt">$</span> node bin/cli-ping.mjs --dry-run --yes --agents claude,codex
+          <div id="command-setup" class="command-panel"><pre tabindex="0"><code><span class="prompt">$</span> npx cli-ping --dry-run --yes --agents claude,codex
 
-# Preview candidate setup without writing files.
+# Preview setup without writing files.
 # Then run the interactive wizard:
-<span class="prompt">$</span> node bin/cli-ping.mjs
+<span class="prompt">$</span> npx cli-ping
 
 # Choose agents, endpoint and privacy.
 # Subscribe in ntfy; restart your agents.
 # Codex: review and trust hooks in /hooks.</code></pre></div>
-          <div id="command-status" class="command-panel"><pre tabindex="0"><code><span class="prompt">$</span> node bin/cli-ping.mjs --status
+          <div id="command-status" class="command-panel"><pre tabindex="0"><code><span class="prompt">$</span> npx cli-ping --status
 # Inspect configuration and hook status.
 # Topic and token are masked.
 
-<span class="prompt">$</span> node bin/cli-ping.mjs --doctor
+<span class="prompt">$</span> npx cli-ping --doctor
 # Diagnose hooks, server and last delivery.
 
-<span class="prompt">$</span> node bin/cli-ping.mjs config set minSeconds 30</code></pre></div>
-          <div id="command-test" class="command-panel"><pre tabindex="0"><code><span class="prompt">$</span> node bin/cli-ping.mjs --test
+<span class="prompt">$</span> npx cli-ping config set minSeconds 30</code></pre></div>
+          <div id="command-test" class="command-panel"><pre tabindex="0"><code><span class="prompt">$</span> npx cli-ping --test
 # Send a real test from your terminal after setup.
 # This browser preview sends nothing.
 
-<span class="prompt">$</span> node bin/cli-ping.mjs notify --agent my-tool --event done
+<span class="prompt">$</span> npx cli-ping notify --agent my-tool --event done
 # Integrate another script or CLI.</code></pre></div>
-          <div id="command-uninstall" class="command-panel"><pre tabindex="0"><code><span class="prompt">$</span> node bin/cli-ping.mjs --uninstall --dry-run
+          <div id="command-uninstall" class="command-panel"><pre tabindex="0"><code><span class="prompt">$</span> npx cli-ping --uninstall --dry-run
 # Preview hook removal first.
 
-<span class="prompt">$</span> node bin/cli-ping.mjs --uninstall
+<span class="prompt">$</span> npx cli-ping --uninstall
 # Remove cli-ping hooks and local runtime.
 # Backups and Docker resources are kept.
 # Runtime stays if a hook cannot be removed.</code></pre></div>
@@ -194,22 +194,22 @@
     <div class="privacy-items grid">{% for title, text in [('No extra model calls', 'Hooks run locally as Node.js processes.'),('Your choice of endpoint', 'Use public ntfy.sh or a secured external server.'),('No cli-ping account', 'No signup or telemetry in cli-ping itself.'),('Open-source implementation', 'MIT-licensed JavaScript you can inspect.'),('Controls for notification noise', 'Duration filters, quiet hours and event switches.'),('Preview before setup', 'Dry runs, backups and transactional changes.')] %}<div><h3>{{ icon('check') }}{{ title }}</h3><p>{{ text }}</p></div>{% endfor %}</div>
   </div></section>
 
-  <section class="section secondary" aria-labelledby="opensource-title"><div class="container"><div class="section-heading"><h2 id="opensource-title">Open source.<br>Built for developers.</h2><p>Independently maintained by Yash Gedia. Freely available under the MIT license.</p></div><div class="resource-links"><a class="button primary" href="{{ config.repo_url }}">GitHub repository</a><a class="button" href="{{ config.repo_url }}/blob/main/CONTRIBUTING.md">Contributor docs</a><a class="button" href="{{ config.repo_url }}/issues">Report an issue</a><a class="button" href="{{ config.repo_url }}/blob/main/ROADMAP.md">Roadmap</a><a class="button" href="{{ config.repo_url }}/blob/main/SECURITY.md">Security policy</a><a class="button" href="https://www.npmjs.com/package/cli-ping">npm package</a></div><p class="small muted section-note">Published npm version: 1.0.3. Candidate: 2.0.0, unreleased and conditionally accepted within the reviewed scope. <a href="{{ 'TARGETED_REMEDIATION/' | url }}">Review evidence and limits</a>.</p></div></section>
+  <section class="section secondary" aria-labelledby="opensource-title"><div class="container"><div class="section-heading"><h2 id="opensource-title">Open source.<br>Built for developers.</h2><p>Independently maintained by Yash Gedia. Freely available under the MIT license.</p></div><div class="resource-links"><a class="button primary" href="{{ config.repo_url }}">GitHub repository</a><a class="button" href="{{ config.repo_url }}/blob/main/CONTRIBUTING.md">Contributor docs</a><a class="button" href="{{ config.repo_url }}/issues">Report an issue</a><a class="button" href="{{ config.repo_url }}/blob/main/ROADMAP.md">Roadmap</a><a class="button" href="{{ config.repo_url }}/blob/main/SECURITY.md">Security policy</a><a class="button" href="https://www.npmjs.com/package/cli-ping">npm package</a></div><p class="small muted section-note">Version 2.0.0 is published on npm with verified package integrity and signed provenance. Deployment and compatibility limits remain documented. <a href="{{ 'TARGETED_REMEDIATION/' | url }}">Review evidence and limits</a>.</p></div></section>
 
   <section class="section" aria-labelledby="faq-title"><div class="container faq"><h2 id="faq-title">Frequently asked questions</h2>
     <details><summary>Does cli-ping consume AI tokens?</summary><p>No additional model calls or prompt text. Agent lifecycle hooks trigger notifications outside the model context.</p></details>
     <details><summary>Which agents have been verified live?</summary><p>OpenCode has implementation-side Windows stub-model runs on 1.3.17, 1.19.6, 2.4.5 and 2.5.0. Claude Code and Codex completion were observed by the owner on an existing installation. Other adapters have mock coverage; all 8 are not live-qualified. <a href="{{ 'AGENT_COMPATIBILITY/' | url }}">Full evidence</a>.</p></details>
     <details><summary>Do I need a mobile application?</summary><p>Install the open-source ntfy app on <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy">Android</a>, <a href="https://f-droid.org/packages/io.heckel.ntfy/">F-Droid</a> or <a href="https://apps.apple.com/app/ntfy/id1625396347">iOS</a>, then subscribe to your configured topic.</p></details>
     <details><summary>Can I self-host the notification server?</summary><p>Yes, with a secured external ntfy server. Managed Docker is restricted to loopback while upstream CVEs remain unresolved; it is not directly reachable by your phone. <a href="{{ 'TARGETED_REMEDIATION/' | url }}">Deployment limits</a>.</p></details>
-    <details><summary>Does it change my existing agent configuration?</summary><p>Setup merges cli-ping hooks while preserving unrelated settings, with backups and rollback. Preview candidate changes with <code>node bin/cli-ping.mjs --dry-run</code> from your checkout.</p></details>
-    <details><summary>How do I diagnose or remove the candidate?</summary><p>From the checkout, run <code>node bin/cli-ping.mjs --doctor</code> to diagnose delivery. Use <code>node bin/cli-ping.mjs --uninstall --dry-run</code> to preview removal. Backups and Docker resources are kept. <a href="{{ 'guide/#common-commands' | url }}">Command guide</a>.</p></details>
+    <details><summary>Does it change my existing agent configuration?</summary><p>Setup merges cli-ping hooks while preserving unrelated settings, with backups and rollback. Preview setup changes with <code>npx cli-ping --dry-run</code> before applying changes.</p></details>
+    <details><summary>How do I diagnose or remove cli-ping?</summary><p>Run <code>npx cli-ping --doctor</code> to diagnose delivery. Use <code>npx cli-ping --uninstall --dry-run</code> to preview removal. Backups and Docker resources are kept. <a href="{{ 'guide/#common-commands' | url }}">Command guide</a>.</p></details>
     <details><summary>Is cli-ping free?</summary><p>cli-ping is free, open source and MIT-licensed. Your ntfy hosting provider’s terms and limits still apply.</p></details>
   </div></section>
 
-  <section class="section secondary closing" aria-labelledby="closing-title"><div class="container"><h2 id="closing-title">Your terminal can wait.<br>You don’t have to.</h2><p>Get back to what matters while your AI coding agents work.</p><div class="hero-actions">{{ install('footer-install') }}<a class="button primary" href="{{ config.repo_url }}">Star on GitHub</a></div><p class="small muted">npm installs 1.0.3. <a href="{{ 'guide/#try-the-200-candidate' | url }}">2.0.0 candidate instructions</a>.<br>Free. Open source. MIT licensed.</p></div></section>
+  <section class="section secondary closing" aria-labelledby="closing-title"><div class="container"><h2 id="closing-title">Your terminal can wait.<br>You don’t have to.</h2><p>Get back to what matters while your AI coding agents work.</p><div class="hero-actions">{{ install('footer-install') }}<a class="button primary" href="{{ config.repo_url }}">Star on GitHub</a></div><p class="small muted">npm release: 2.0.0. <a href="{{ 'guide/#run-from-source' | url }}">Source installation instructions</a>.<br>Free. Open source. MIT licensed.</p></div></section>
 </main>
 <footer class="site-footer"><div class="container">
-  <div class="footer-grid grid"><div><h2>Product</h2><a href="#features">Features</a><a href="#integrations">Integrations</a><a href="#how-it-works">Getting started</a><a href="{{ config.repo_url }}/blob/main/ROADMAP.md">Roadmap</a></div><div><h2>Resources</h2><a href="{{ 'guide/' | url }}">Documentation &amp; search</a><a href="https://www.npmjs.com/package/cli-ping">npm package</a><a href="{{ config.repo_url }}/blob/main/CHANGELOG.md">Candidate changelog</a><a href="{{ 'guide/#where-to-start' | url }}">Troubleshooting</a></div><div><h2>Community</h2><a href="{{ config.repo_url }}">GitHub</a><a href="{{ config.repo_url }}/issues">Report an issue</a><a href="{{ config.repo_url }}/blob/main/CONTRIBUTING.md">Contributing</a><a href="{{ config.repo_url }}/blob/main/SECURITY.md">Security</a></div></div>
+  <div class="footer-grid grid"><div><h2>Product</h2><a href="#features">Features</a><a href="#integrations">Integrations</a><a href="#how-it-works">Getting started</a><a href="{{ config.repo_url }}/blob/main/ROADMAP.md">Roadmap</a></div><div><h2>Resources</h2><a href="{{ 'guide/' | url }}">Documentation &amp; search</a><a href="https://www.npmjs.com/package/cli-ping">npm package</a><a href="{{ config.repo_url }}/blob/main/CHANGELOG.md">Changelog</a><a href="{{ 'guide/#where-to-start' | url }}">Troubleshooting</a></div><div><h2>Community</h2><a href="{{ config.repo_url }}">GitHub</a><a href="{{ config.repo_url }}/issues">Report an issue</a><a href="{{ config.repo_url }}/blob/main/CONTRIBUTING.md">Contributing</a><a href="{{ config.repo_url }}/blob/main/SECURITY.md">Security</a></div></div>
   <div class="footer-bottom"><a class="wordmark" href="#top" translate="no">{{ icon('terminal') }}cli-ping</a><a href="{{ config.repo_url }}/blob/main/LICENSE">MIT license</a><span>Maintained by Yash Gedia</span><a href="https://ntfy.sh">Powered by ntfy</a></div>
 </div></footer>
 <p class="visually-hidden" role="status" id="copy-status"></p>
