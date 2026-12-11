@@ -83,7 +83,7 @@ flowchart LR
     === "From a checkout (2.0.0 before release)"
 
         ```sh
-        git clone --branch feat/production-readiness https://github.com/Yash19815/cli-ping.git
+        git clone --branch main https://github.com/Yash19815/cli-ping.git
         cd cli-ping
         node bin/cli-ping.mjs
         ```
@@ -99,7 +99,7 @@ flowchart LR
 Version 2.0.0 is unreleased. To use the reviewed candidate rather than npm 1.0.3:
 
 ```sh
-git clone --branch feat/production-readiness https://github.com/Yash19815/cli-ping.git
+git clone --branch main https://github.com/Yash19815/cli-ping.git
 cd cli-ping
 node bin/cli-ping.mjs
 ```

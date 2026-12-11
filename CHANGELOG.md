@@ -2,7 +2,7 @@
 
 All notable changes to cli-ping are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] — Unreleased (release date set when tagged)
+## [2.0.0] — 2026-12-11
 
 ### ⚠ Breaking
 
@@ -35,7 +35,7 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
   - explicit consent before installing or starting anything
   - a version- and digest-pinned ntfy image
   - labelled containers, and a refusal to touch containers that cli-ping did not create
-  - a choice between LAN and localhost binding
+  - loopback-only binding to 127.0.0.1 while upstream ntfy CVEs remain unresolved
   - optional access control and iOS upstream relay, both off by default
 - [docs/PRIVACY.md](docs/PRIVACY.md), [docs/AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md), [docs/PERFORMANCE_REPORT.md](docs/PERFORMANCE_REPORT.md), and community files.
 - CI on Windows, macOS and Linux with Node 20, 22, 24 and 26, plus a coverage gate, CodeQL, Scorecard, Semgrep, Trivy, a package check, and a release workflow with npm provenance.
@@ -71,10 +71,10 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 - 🔧 Fix (Docker qualification): induce replacement startup failure with a missing executable in the real pinned image, keeping the loopback-only bind. Assert parking, nonzero Docker exit, failed-container removal, original identity/health/authentication/cache restoration and cleanup.
 
 - 🔧 Fix (targeted requalification): release rehearsal no longer needs Bash/WSL; validates Git status and refs, npm pack formats and subprocess results, uses isolated caches, and tests failure exit status from a parent process.
-- 🔧 Fix (security mitigation): managed ntfy now binds only to `127.0.0.1` and refuses LAN/public binds before Docker commands while upstream dependency CVEs remain unresolved. Existing containers are not automatically migrated. Residual risk still requires owner approval.
+- 🔧 Fix (security mitigation): managed ntfy now binds only to `127.0.0.1` and refuses LAN/public binds before Docker commands while upstream dependency CVEs remain unresolved. Existing containers are not automatically migrated. The repository owner approved the restricted residual risk on December 11, 2026; all documented security restrictions remain mandatory.
 - Correct compatibility evidence: owner-verified Claude/Codex completion and public iPhone delivery; Windows-only OpenCode stub qualification; other five agents lack live lifecycle qualification. Document best-effort OpenCode process-tree escape limits.
 
-- OpenCode: notifications are no longer lost when `opencode run` exits before a slow server answers. The plugin hands each send to a short-lived Node process that outlives OpenCode for at most the delivery timeout. Run setup again to update an installed plugin.
+- OpenCode: notification delivery is improved using a detached Node sender. Delivery remains best effort: process-tree termination can win the startup race, and the HTTP delivery budget applies once the sender runs. Run setup again to update an installed plugin.
 
 - Setup: Ctrl+C at a prompt now cancels setup (exit 130) with nothing written. Before, the prompt fell back to its default and setup wrote hooks for a run the user had cancelled.
 - Docker: replacing a container on the same port no longer fails on Docker Desktop, which frees the old port up to a second after `docker stop`. Rollback waits the same way before it restarts the previous container.
