@@ -13,7 +13,9 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-release-"));
 const report = { startedAt: new Date().toISOString(), node: process.version, npm: "", checks: {} };
 const check = (name, ok, detail = "") => (report.checks[name] = { ok: !!ok, detail: String(detail).slice(0, 400) });
 const win = process.platform === "win32";
-const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: "utf8", shell: win && cmd === "npm", ...opts });
+// npm's own entry point, run by this Node: no shell, so paths are never parsed as commands.
+const npmCli = path.join(path.dirname(process.execPath), win ? "." : "../lib", "node_modules", "npm", "bin", "npm-cli.js");
+const run = (cmd, args, opts = {}) => spawnSync(...(cmd === "npm" ? [process.execPath, [npmCli, ...args]] : [cmd, args]), { encoding: "utf8", ...opts });
 const rc = (args, cwd = repo, env = process.env) => run(process.execPath, [script, ...args], { cwd, env });
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const sh = (cwd, line) => run("bash", ["-c", line], { cwd });
