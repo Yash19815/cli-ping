@@ -26,7 +26,7 @@ This hands the corrected 2.0.0 candidate to an independent reviewer. It is the i
 
 ## Known limitations and remaining external verification
 
-**Update 2026-12-11. Candidate code: `e32d494`** on `feat/production-readiness` (includes contributor PR #7, merged as `fe726f8`).
+**Update 2026-12-11. Candidate code: `e32d494`** (test-only fix `65ca638`; CI green) on `feat/production-readiness` (includes contributor PR #7, merged as `fe726f8`).
 
 - R-1 (OpenCode alerts lost on `run` exit) is fixed in `737c8b1`. Please test it independently: slow and silent endpoints, process-tree kill, Linux and macOS (not run live), and the new `--payload-env` and `--detach` flags in `notify-runtime.mjs`.
 - `e32d494` fixes two races found by CI: the late turn-timer claim (`endTurn`, `turn_started_ms`) and concurrent in-flight claims. Please attack both.

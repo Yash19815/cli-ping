@@ -5,7 +5,7 @@ This is implementation-side qualification by the developer session (Claude Code,
 | | |
 | :--- | :--- |
 | Starting commit | `df615b58fa1844c401b9b67b0f4093e3069c2337` (CI 23/23 green) |
-| Last code commit | `e32d494` (2026-12-11); documentation commits follow it |
+| Last code commit | `e32d494`; test-only fix `65ca638` (CI 24 pass, deploy skipped, 2026-12-11) |
 | Branch / PR | `feat/production-readiness`, draft PR #6 to `main` (not merged, no tag, nothing published) |
 
 ## 1. Environment
@@ -222,7 +222,7 @@ None was installed. Package names and endpoint settings come from vendor documen
 | Semgrep 1.187.0 (the CI image and rules: `p/javascript`, `p/nodejs`, `p/secrets`, `p/github-actions`) | Candidate tree, excluding the reviewer's private folder | **0 findings** (116 rules, 75 files); one parser warning on `.github/ISSUE_TEMPLATE/agent_compat.yml` (not code) |
 | Trivy 0.76.2 fs (vuln, secret, misconfig; MEDIUM+) | Same tree | **0 findings** |
 | Trivy image, pinned digest, linux/amd64 and linux/arm64 | Alpine 3.25.0 and `usr/bin/ntfy` | **0 HIGH/CRITICAL**; **8 UNKNOWN-severity** findings (6 CVEs, listed below) |
-| CodeQL (CI, PR #6 merge ref) | Repository | 7 open alerts on 2026-12-11 (§10); #9 is fixed in `c7cb479`, pending the next CodeQL run |
+| CodeQL (CI, PR #6 merge ref) | Repository | 6 open alerts at `65ca638` (#1–#5, #8; §10). #9 to #12 are closed |
 | GitHub secret scanning | Repository | 1 open alert (classified below) |
 | Dependabot | Repository | 0 open alerts (no dependencies) |
 | OpenSSF Scorecard | — | **BLOCKED**: the public API returns 404 because the repo has never been scored. `scorecard.yml` runs on `main` after merge. Running it locally would mean handing your GitHub token to the tool, which was not done. |
