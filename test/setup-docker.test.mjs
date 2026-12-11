@@ -47,15 +47,15 @@ test("missing Docker: installs only after an explicit yes", async () => {
   assert.deepEqual(declined.calls, [], "nothing runs before the install consent");
   const failed = fakes({ installed: false, installOk: false }, [true]);
   await assert.rejects(run(failed), /did not complete/);
-  const ok = fakes({ installed: false }, [true, "", "", "", false, false]);
+  const ok = fakes({ installed: false }, [true, "", false, false]);
   const res = await run(ok);
   assert.deepEqual(ok.calls[0], ["install", true]);
   assert.deepEqual(ok.calls[1], ["endpoint"]);
-  assert.equal(res.serverUrl, "http://192.168.1.9:8085");
+  assert.equal(res.serverUrl, "http://127.0.0.1:8085");
 });
 
 test("daemon not running: launch with consent, poll, then continue", async () => {
-  const f = fakes({ daemon: [false, false, true] }, [true, "9000", "2", false, false]);
+  const f = fakes({ daemon: [false, false, true] }, [true, "9000", false, false]);
   const res = await run(f);
   assert.deepEqual(f.calls[1], ["start", true]);
   assert.equal(res.docker.bindAddress, "127.0.0.1");
@@ -69,27 +69,27 @@ test("daemon never starts: Linux gets a hint (no sudo) and setup stops", async (
 });
 
 test("port validation re-prompts; dry-run never touches containers", async () => {
-  const f = fakes({}, ["0", "99999", "8090", "1", "10.0.0.2", true, true]);
+  const f = fakes({}, ["0", "99999", "8090", true, true]);
   const res = await run(f, { dryRun: true });
-  assert.deepEqual(res.docker, { port: 8090, baseUrl: "http://10.0.0.2:8090", bindAddress: "0.0.0.0", containerName: "cli-ping-ntfy", upstream: true, auth: true });
+  assert.deepEqual(res.docker, { port: 8090, baseUrl: "http://127.0.0.1:8090", bindAddress: "127.0.0.1", containerName: "cli-ping-ntfy", upstream: true, auth: true });
   assert.deepEqual(f.calls, [["endpoint"]], "dry-run only identifies the engine");
 });
 
 test("container conflicts: foreign container, busy port, declined replacement", async () => {
   await assert.rejects(run(fakes({ container: { exists: true, managed: false } })), /not created by cli-ping/);
   await assert.rejects(run(fakes({ portFree: false })), /already in use/);
-  const declined = fakes({ container: { exists: true, managed: true } }, ["", "", "", false, false, false]);
+  const declined = fakes({ container: { exists: true, managed: true } }, ["", false, false, false]);
   await assert.rejects(run(declined), /Cancelled/);
   assert.ok(!declined.calls.some((c) => c[0] === "run"));
 });
 
 test("happy path replaces own container and prints auth instructions", async () => {
-  const f = fakes({ container: { exists: true, managed: true } }, ["", "", "", true, false, true]);
+  const f = fakes({ container: { exists: true, managed: true } }, ["", true, false, true]);
   const res = await run(f);
   const runCall = f.calls.find((c) => c[0] === "run");
   assert.equal(runCall[1].auth, true);
   assert.equal(res.docker.upstream, false);
-  await assert.rejects(run(fakes({}, ["", "1", "bad host!"])), /Invalid host/);
+  assert.equal(res.docker.bindAddress, "127.0.0.1", "network exposure cannot be selected");
 });
 
 test("IR-10: a remote Docker context is refused before anything is pulled or started", async () => {
@@ -99,7 +99,7 @@ test("IR-10: a remote Docker context is refused before anything is pulled or sta
 });
 
 test("IR-10: every container command is pinned to the identified engine and owner", async () => {
-  const f = fakes({}, ["", "2", false, false]);
+  const f = fakes({}, ["", false, false]);
   await run(f, { owner: "abc123" });
   const inspect = f.calls.find((c) => c[0] === "inspect");
   assert.equal(inspect[1], "npipe:////./pipe/docker_engine");

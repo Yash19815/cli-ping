@@ -2,6 +2,8 @@
 
 ## Current phase
 
+Targeted RR-01–RR-05 remediation (2026-12-11): rehearsal 24/24; tests 185 passed, 2 expected skips; coverage 97.37/88.02/97.85; package/diff checks pass. Managed Docker is now loopback-only; ntfy residual risk awaits owner approval. Owner security inventory and Claude/Codex/iPhone observations are recorded with attribution. See [TARGETED_REMEDIATION.md](docs/TARGETED_REMEDIATION.md). Independent-review artifacts remain unchanged.
+
 Independent audit of `9b03d8f`: **NOT READY** (20 findings, 12 blockers). Remediation implemented on this branch (`9b03d8f..cdd0422` plus docs). Implementation-side results are in `docs/AUDIT_REMEDIATION.md`, and **independent requalification is pending** (`docs/REQUALIFICATION_HANDOFF.md`). At `9b03d8f`, 22 check runs were green, but the release workflow did not parse; check every workflow, not only the PR checks.
 
 ## Baseline
@@ -51,7 +53,7 @@ Items 2 and 6 below are partly done:
 - The `npm` environment and trusted publisher are configured but have never published.
 - The "Protect main" ruleset exists, without required checks.
 
-Item 5 is done: the ntfy image is v2.38.4, with 0 HIGH/CRITICAL and 6 UNKNOWN Go CVEs accepted pending an upstream rebuild.
+Item 5 needs owner risk approval: ntfy v2.38.4 has 0 HIGH/CRITICAL in owner scans and eight UNKNOWN entries representing six unique CVEs per architecture. Targeted remediation enforces loopback-only managed Docker; residual risk has not been accepted. See docs/TARGETED_REMEDIATION.md.
 
 Item 3 is partly done: OpenCode was run live with a stub model, and manual procedures are written for Claude Code and Codex.
 

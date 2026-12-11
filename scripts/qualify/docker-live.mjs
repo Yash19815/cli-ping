@@ -306,12 +306,17 @@ try {
   check("reuse: an identical config reuses the running container", r3.reused && state(name).id === s2.id);
 
   currentStep = "lan";
+  let refusedNetwork = false;
+  try {
+    await pullAndStartNtfyContainer({ ...opts, upstream: true, bindAddress: "0.0.0.0" });
+  } catch (err) {
+    refusedNetwork = /must bind to 127/.test(err.message);
+  }
+  check("LAN: network binding is refused without replacing the loopback container", refusedNetwork && state(name).id === s2.id);
   if (lanIp) {
-    await pullAndStartNtfyContainer({ ...opts, upstream: true, bindAddress: "0.0.0.0", baseUrl: `http://${lanIp}:${port}` });
     const lanBinding = json(docker("inspect", "--type", "container", name))?.[0]?.HostConfig?.PortBindings?.["80/tcp"]?.[0];
     const viaLan = await http(`http://${lanIp}:${port}/v1/health`);
-    check("LAN: an explicit 0.0.0.0 binding answers on the host's LAN address", lanBinding?.HostIp === "0.0.0.0" && viaLan.status === 200, `${JSON.stringify(lanBinding)} -> ${viaLan.status || viaLan.error}`);
-    await pullAndStartNtfyContainer({ ...opts, upstream: true });
+    check("LAN: the loopback binding does not answer on the host's LAN address", lanBinding?.HostIp === "127.0.0.1" && viaLan.status === 0, `${JSON.stringify(lanBinding)} -> ${viaLan.status || viaLan.error}`);
     const lanAfter = await http(`http://${lanIp}:${port}/v1/health`, { timeoutMs: 2500 });
     const loopAfter = await http(`${base}/v1/health`);
     check("LAN: back on 127.0.0.1, the LAN address no longer answers", lanAfter.status === 0 && loopAfter.status === 200, `lan ${lanAfter.status || lanAfter.error}, loopback ${loopAfter.status}`);

@@ -8,10 +8,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { packEntry } from "./release-check.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 // npm is a .cmd shim on Windows, so it must go through a shell; every argument here is quoted and comes from this script.
-const npm = (args) => execSync(`npm ${args.map((a) => `"${a}"`).join(" ")}`, { cwd: root, encoding: "utf8" });
+const npm = (args) => execSync(`npm ${args.map((a) => `"${a}"`).join(" ")}`, { cwd: root, encoding: "utf8", env: { ...process.env, npm_config_cache: path.join(tmp, "npm-cache"), NPM_CONFIG_CACHE: path.join(tmp, "npm-cache") } });
 const MAX_PACKED_BYTES = 80 * 1024;
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
@@ -29,7 +30,7 @@ try {
   const out = npm(["pack", "--json", "--pack-destination", tmp]);
   // npm <= 11 prints an array, npm 12 an object keyed by package name.
   const parsed = JSON.parse(out.slice(out.search(/[[{]/)));
-  const info = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0];
+  const info = packEntry(parsed);
   const files = info.files.map((f) => f.path.replace(/\\/g, "/"));
   for (const required of ["package.json", "README.md", "LICENSE", "bin/cli-ping.mjs", "src/notify-runtime.mjs", "src/adapters/index.mjs"]) {
     assert.ok(files.includes(required), `missing ${required}`);

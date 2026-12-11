@@ -1,5 +1,9 @@
 # Requalification handoff
 
+## Targeted RR-01–RR-05 update (2026-12-11)
+
+See [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md) for current remediation, evidence attribution, limits and final gate results. This update supersedes historical pending/status statements below. RR-01 removes Bash/WSL dependence and validates Git/npm subprocess status before parsing. RR-02 records the owner's authenticated current inventory without claiming historical CodeQL resolutions. RR-03/04 correct compatibility claims and document best-effort OpenCode delivery. RR-05 restricts managed Docker to loopback while upstream CVEs and owner risk approval remain open. Independent-review artifacts remain untouched; only the requested Claude handoff was read.
+
 This hands the corrected 2.0.0 candidate to an independent reviewer. It is the implementer's account only; please verify it against the code rather than relying on it.
 
 | | |

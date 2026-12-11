@@ -68,11 +68,11 @@ The alerts stay open for the maintainer to triage; none was dismissed or suppres
 
 **Not run locally.** The Semgrep and Trivy CLIs are not installed on the development machine, and their MCP servers failed to connect in this session. Their containers were not started, because the brief forbids starting containers without authorization. The scanners run in CI (`security.yml`). The independent review reported that the informational ntfy-image Trivy job lists seven HIGH package findings in the pinned `binwiederhier/ntfy` image. They were not re-triaged here: reachability and an image update still have to be assessed, and they are not counted as seven exploitable vulnerabilities. The image job does not gate the release.
 
-## Residual risks (accepted, documented)
+## Residual risks (documented; owner acceptance pending)
 
 - **Public ntfy.sh topics** can be read by anyone who knows the name; the documentation says so. For real confidentiality, use a self-hosted server with authentication.
 - **Redaction** in `detailed` mode is best effort.
 - **Windows ACL** protection needs NTFS (or another filesystem that supports DACLs). On a filesystem without them, cli-ping refuses to store a token instead of storing it readable (IR-02).
 - **Durability** covers caught errors. A power loss mid-write is not journalled.
-- **No integration is live-verified yet** (issue #1). Hook formats follow upstream documentation and source as of 2026-12, and agents can change them.
-- **Docker** behaviour is tested against a simulated engine only; no real container was started.
+- **Integration evidence:** owner-verified Claude/Codex completion and Codex hook trust; implementation-side Windows OpenCode stub-model qualification. Other five agents lack live lifecycle qualification.
+- **Docker:** implementation-side real-engine qualification was reported previously. Targeted remediation uses simulated Docker tests and does not mutate existing resources. Managed binds are now restricted to `127.0.0.1`; six ntfy dependency CVEs remain, requiring owner risk approval. See [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md).

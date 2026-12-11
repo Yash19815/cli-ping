@@ -147,17 +147,10 @@ export async function chooseDockerServer({ detectedIp, dryRun, deps = DOCKER, io
   }
 
   console.log("");
-  console.log("  Who should be able to reach this server?");
-  console.log("    [1] Devices on my local network (phone on the same Wi-Fi) — binds 0.0.0.0");
-  console.log("    [2] This computer only (use with your own tunnel/VPN) — binds 127.0.0.1");
-  const exposure = await io.promptLine("  Enter choice [1 or 2]", "1");
-  const bindAddress = exposure === "2" ? "127.0.0.1" : "0.0.0.0";
+  console.log("  Managed ntfy is restricted to 127.0.0.1 pending upstream CVE fixes. Network access requires a separately secured server.");
+  const bindAddress = "127.0.0.1";
 
-  let host = "127.0.0.1";
-  if (bindAddress === "0.0.0.0") {
-    host = await io.promptLine("  LAN IPv4 address your phone will use", detectedIp || "192.168.1.100");
-    console.log(c.dim("  Anyone on this network who knows the topic can read or send notifications unless you enable access control."));
-  }
+  const host = "127.0.0.1";
   const baseUrl = normalizeServerUrl(`http://${host}:${port}`);
   if (!baseUrl) throw new Error(`Invalid host: ${host}`);
 
@@ -414,9 +407,8 @@ function printSubscribeInstructions(config, docker) {
     console.log(`       Server URL         : ${c.yellow(config.serverUrl)}`);
   }
   console.log("  3. Keep the topic private. On ntfy.sh, anyone who knows it can read your alerts.");
-  if (docker && docker.bindAddress === "0.0.0.0" && process.platform === "win32") {
+  if (docker) {
     console.log("");
-    console.log(c.yellow(`  Windows Firewall: if your phone times out, allow inbound TCP ${docker.port} (run as administrator):`));
-    console.log(c.dim(`    New-NetFirewallRule -DisplayName 'cli-ping ntfy ${docker.port}' -Direction Inbound -Protocol TCP -LocalPort ${docker.port} -Profile Private -Action Allow`));
+    console.log(c.yellow("  This managed server is loopback-only; your phone cannot reach 127.0.0.1 on this computer. Use a separately secured server for phone access; do not expose this container publicly."));
   }
 }

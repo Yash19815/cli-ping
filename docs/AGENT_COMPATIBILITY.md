@@ -6,9 +6,9 @@
 > - **V2** runs a turn as `session.execution.started` … `succeeded|failed` and emits no `session.status` or `session.idle`. The plugin follows the execution events.
 > - **V1** ends a failed turn with `session.error` followed by two `session.idle` events, and cli-ping sends one alert for it.
 > - **V1 1.3.17** also loads the plugin, so the source-based minimum of 1.18.29 below is conservative.
-> - **`opencode run`** exits without waiting for plugins, and V2 kills its process tree. Since `737c8b1`, cli-ping sends from a short-lived Node process that survives both; live 14/14 on all four builds (2026-12-11, Windows only). Run setup again to update an installed plugin.
+> - **`opencode run`** exits without waiting for plugins, and V2 kills its process tree. Since `737c8b1`, cli-ping uses a short-lived detached Node sender; live 14/14 on all four builds (2026-12-11, Windows only, local stub model). Delivery is best effort and bounded: if process-tree termination occurs before the sender starts and re-spawns, delivery can be lost. Run setup again to update an installed plugin.
 >
-> Every other agent is still MOCK or SOURCE verified only. Claude Code and Codex have manual procedures; Gemini, Copilot, Cursor, Qoder and Pi are BLOCKED because they are not installed. Where the table below lists `session.status` or `session.step.failed` for OpenCode V2, that came from source reading.
+> Owner-verified on the existing installation: Claude Code completion, Codex completion and hook trust prompt, and physical iPhone delivery through public ntfy.sh. These are not independent fresh-install tests. Permission-request delivery and self-hosted iPhone delivery remain unconfirmed. Gemini and Copilot are detected, but neither has live lifecycle evidence. Cursor, Qoder and Pi also lack live lifecycle qualification.
 
 The hook registrations below were checked against upstream documentation on **2026-12-07**; OpenCode, Codex, Pi and the config-dir overrides were rechecked against upstream source and docs on **2026-12-09** during the independent-audit remediation ([AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md)). Agents change their hook APIs often. If an agent behaves differently from this table, please open an issue that includes the agent version.
 
@@ -21,7 +21,7 @@ The hook registrations below were checked against upstream documentation on **20
 | **Mock-tested** | Install, idempotent re-install, preservation of unrelated config, uninstall and the runtime's handling of the documented payload are covered by automated tests (`test/adapters.test.mjs`, `test/compat.test.mjs`, `test/security.test.mjs`, `test/opencode.test.mjs`, `test/agent-dirs.test.mjs`). The real agent was not started. |
 | **Live** | Confirmed against a running agent build by a maintainer or contributor. Record the version in the table. |
 
-No agent has the **Live** level for cli-ping 2.0 yet. Installing and authenticating eight agents on the maintainer's workstation was out of scope for this change. `docs/RELEASE_CHECKLIST.md` contains a manual check per agent.
+Live evidence covers the owner observations above and implementation-side Windows OpenCode stub-model runs. Other capabilities in this table describe registered hooks and mock coverage, not live certification. `docs/RELEASE_CHECKLIST.md` contains a manual check per agent.
 
 ## Capability matrix
 
@@ -35,8 +35,8 @@ No agent has the **Live** level for cli-ping 2.0 yet. Installing and authenticat
 | GitHub Copilot CLI | ✓ `userPromptSubmitted` | ✓ `agentStop` | ✓ `notification` (`elicitation_dialog`) | ✓ `notification` (`permission_prompt`) | ✓ `errorOccurred` (non-recoverable only) | ✓ `sessionId` | ✓ | Spec, Mock-tested |
 | Cursor CLI | ◐ `beforeSubmitPrompt` (unverified for the CLI) | ✓ `stop` (`completed`) | — | — | ✓ `stop` (`status: error`) | ✓ `conversation_id` | ✓ | Spec (IDE docs only), Mock-tested |
 | Qoder CLI | ✓ `UserPromptSubmit` | ✓ `Stop` | ✓ `Notification` | ✓ `Notification` | — | ✓ `session_id` | ✓ | Spec, Mock-tested |
-| OpenCode V2 (2.4.5) | ✓ `session.status` busy | ✓ `session.status` idle | — | ✓ `permission.asked` | ✓ `session.step.failed` | ✓ `sessionID` | ✓ | Source, Mock-tested |
-| OpenCode V1 (≥ 1.18.29) | ✓ user `message.updated` / `session.status` busy | ✓ `session.idle` | — | ✓ `permission.asked` / pending `permission.updated` | ✓ `session.error` | ✓ `sessionID` | ✓ | Source (loader), Mock-tested |
+| OpenCode V2 (2.4.5, 2.5.0) | ✓ `session.execution.started` | ✓ `session.execution.succeeded` | — | ✓ `permission.asked` | ✓ `session.execution.failed` | ✓ `sessionID` | ✓ | Live 14/14 each, Windows stub model; Mock-tested |
+| OpenCode V1 (1.3.17, 1.19.6 tested) | ✓ user `message.updated` / `session.status` busy | ✓ `session.idle` | — | ✓ `permission.asked` / pending `permission.updated` | ✓ `session.error` | ✓ `sessionID` | ✓ | Live 14/14 each, Windows stub model; Mock-tested |
 | Pi Coding Agent | ✓ `agent_start` | ✓ `agent_settled` | ✓ `ui_prompt_start` | ✓ `ui_prompt_start` | — | ✓ `getSessionId()` | ✓ | Spec, Source (extension dir), Mock-tested |
 | Any other CLI | ✓ `cli-ping notify --event start` | ✓ `done` | ✓ `input` | ✓ `input` | ✓ `error` | optional `--session` | ✓ with `--session` | Mock-tested ([INTEGRATIONS.md](INTEGRATIONS.md)) |
 
@@ -48,7 +48,8 @@ No agent has the **Live** level for cli-ping 2.0 yet. Installing and authenticat
 | Gemini CLI | `timeout: 20000` (ms) | command hook |
 | Copilot CLI | `timeoutSec: 20` | command hook |
 | Cursor CLI, Qoder CLI | none (agent default) | the format has no per-hook timeout field cli-ping sets; the runtime's own budget applies |
-| OpenCode, Pi | none | in-process plugin; the send is awaited without a separate child timeout |
+| OpenCode | none | Start stays in-process; other events use a short-lived Node sender with the runtime delivery budget, plus process startup/scheduling time |
+| Pi | none | in-process extension awaits the runtime |
 
 Claude Code offers `async: true`, but async hooks are killed in non-interactive (`-p`) mode, so cli-ping does not use it. Whether an agent delivers its own notification events synchronously is up to the agent.
 
@@ -101,9 +102,9 @@ Claude Code offers `async: true`, but async hooks are killed in non-interactive 
 
 - The file is `$XDG_CONFIG_HOME/opencode/plugins/cli-ping.js`, by default `~/.config/opencode/plugins/cli-ping.js`. `OPENCODE_CONFIG_DIR` adds a directory rather than replacing this one, so it is not used. cli-ping writes this file and marks it `Managed by cli-ping`, and it never overwrites a file without that marker.
 - The file default-exports one plain object `{ id, setup, server }` with no imports from OpenCode (`Plugin.define` is an identity helper in the reviewed source):
-  - **V2** (checked against 2.4.5 source): `setup(ctx)` reads `ctx.event.subscribe({ types, signal })` for `session.status`, `session.step.failed` and `permission.asked`, and returns a cleanup that aborts the subscription. `session.idle` is deprecated in V2 and not subscribed, so Done is not sent twice.
-  - **V1**: the loader accepts an object entrypoint with `server` only from **1.18.29**; older V1 releases reject it. Upgrade OpenCode if the plugin does not load.
-- Neither path was run against a live OpenCode build.
+  - **V2**: `setup(ctx)` subscribes to `session.execution.started`, `session.execution.succeeded`, `session.execution.failed` and `permission.asked`, and returns an abort cleanup. Legacy status/step events do not end turns.
+  - **V1**: the object entrypoint's `server` loader was source-checked at 1.18.29 and loaded live by 1.3.17 and 1.19.6. Other V1 versions are not certified by these results.
+- Both paths have implementation-side Windows live stub-model evidence on the four builds listed above. Linux/macOS live OpenCode remains unverified. The detached sender's escape scheduling window prevents guaranteed delivery.
 - The session ID comes from `sessionID`. When no session ID is present, the runtime never merges the events with another session's.
 
 ### Pi Coding Agent — <https://raw.githubusercontent.com/badlogic/pi-mono/main/packages/coding-agent/docs/extensions.md>

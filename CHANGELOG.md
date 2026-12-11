@@ -66,6 +66,10 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Fixed (external qualification, 2026-12-10)
 
+- 🔧 Fix (targeted requalification): release rehearsal no longer needs Bash/WSL; validates Git status and refs, npm pack formats and subprocess results, uses isolated caches, and tests failure exit status from a parent process.
+- 🔧 Fix (security mitigation): managed ntfy now binds only to `127.0.0.1` and refuses LAN/public binds before Docker commands while upstream dependency CVEs remain unresolved. Existing containers are not automatically migrated. Residual risk still requires owner approval.
+- Correct compatibility evidence: owner-verified Claude/Codex completion and public iPhone delivery; Windows-only OpenCode stub qualification; other five agents lack live lifecycle qualification. Document best-effort OpenCode process-tree escape limits.
+
 - OpenCode: notifications are no longer lost when `opencode run` exits before a slow server answers. The plugin hands each send to a short-lived Node process that outlives OpenCode for at most the delivery timeout. Run setup again to update an installed plugin.
 
 - Setup: Ctrl+C at a prompt now cancels setup (exit 130) with nothing written. Before, the prompt fell back to its default and setup wrote hooks for a run the user had cancelled.

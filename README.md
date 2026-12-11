@@ -66,7 +66,7 @@ npx cli-ping --dry-run        # show every file that would change, write nothing
 | Pi Coding Agent | ✓ | ✓ | — | `~/.pi/agent/extensions/cli-ping.js` |
 | **Anything else** | ✓ | ✓ | ✓ | [`cli-ping notify`](docs/INTEGRATIONS.md) |
 
-Each integration is built from the agent's published documentation or source and covered by automated tests with simulated payloads. OpenCode (V1 1.3.17 and 1.19.6, V2 2.4.5 and 2.5.0) has been run live with a local stub model; the other agents have not yet been checked against a live build for v2 ([details](docs/EXTERNAL_QUALIFICATION_REPORT.md)). Codex skips new or changed hooks until you trust them in `/hooks`. OpenCode works with V2 and V1 (tested live with 1.3.17 and 1.19.6). Cursor's start event is not yet verified. [AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md) lists, per agent, what is source-verified, spec-verified or mock-tested, and which `*_HOME` / config-dir variables are honoured. A reported live check is the most useful contribution you can make.
+Each integration follows published documentation or source and has simulated-payload tests. The owner verified Claude Code and Codex completion, Codex hook trust, and iPhone delivery through public ntfy.sh on the existing installation. OpenCode passed implementation-side live qualification (14/14 on V1 1.3.17 and 1.19.6, V2 2.4.5 and 2.5.0), Windows only, with a local stub model. OpenCode delivery is best effort and bounded: process-tree termination can win a scheduling race before the sender escapes. Gemini, Copilot, Cursor, Qoder and Pi have no live lifecycle qualification. Detection alone does not verify hooks. Codex requires trusting new or changed hooks in `/hooks`. See [AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md) for evidence levels and configuration paths.
 
 ## What your phone receives
 
@@ -102,16 +102,16 @@ Choose *Self-hosted → Start a local Docker container* in the wizard. cli-ping 
 - labels the container so that it never touches containers or volumes it did not create, and refuses a remote Docker context
 - replaces an existing cli-ping container only after the new one passes a health check, and restores the old one otherwise
 - keeps data in named volumes
-- asks whether the server should be reachable from your LAN or from this computer only
+- binds only to `127.0.0.1`; managed LAN/public exposure is disabled pending upstream ntfy CVE fixes
 - offers access control (deny anonymous access plus a token) and iOS instant-delivery relaying, each opt-in
 
-For access from outside your network, put the server behind HTTPS (for example, a reverse proxy, Tailscale or Cloudflare Tunnel) rather than exposing plain HTTP.
+The pinned image still has six unique dependency CVEs (eight UNKNOWN scan entries per architecture). No patched official image was found on December 11, 2026. Loopback limits exposure but does not fix the vulnerabilities. Do not forward this managed container publicly. External servers require a patched build or an explicitly approved restricted deployment with deny-anonymous authentication, trusted clients, HTTPS, firewall rules and resource limits. Proxy/relay responses remain an outbound attack surface. Owner risk approval remains pending. Phones cannot directly reach this computer's loopback URL. See [targeted remediation](docs/TARGETED_REMEDIATION.md).
 
 ## Troubleshooting
 
 Start with `cli-ping --doctor`. Common causes:
 
-- **Nothing arrives**: check that the phone is subscribed to the exact topic and server the wizard printed (`--status` masks the topic; `cli-ping --export --include-secrets` shows it). A self-hosted server on your LAN needs the phone on the same network. On Windows, allow the port through the firewall; the wizard prints the command.
+- **Nothing arrives**: check the topic and server (`--status` masks the topic; `cli-ping --export --include-secrets` reveals it). Managed Docker is loopback-only and cannot be reached directly by a phone. Use public ntfy.sh or a separately secured external server for phone delivery.
 - **Only some alerts arrive**: turns shorter than `minSeconds` (default 10 s) do not notify, and quiet hours or per-agent switches may apply. `CLI_PING_DEBUG=1` makes the hook print why it skipped, as a single word on stderr.
 - **iOS is delayed**: a self-hosted server needs the upstream relay for instant iOS delivery. See [PRIVACY.md](docs/PRIVACY.md#who-can-see-your-notifications).
 - **A config file is invalid**: cli-ping refuses to modify JSON it cannot parse. Fix the file, or restore it from `*.cli-ping.bak`.

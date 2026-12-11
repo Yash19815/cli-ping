@@ -4,7 +4,45 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { parseReleaseTag, releaseNotes, publishState, verifyRelease } from "../scripts/release-check.mjs";
+import { parseReleaseTag, releaseNotes, publishState, verifyRelease, packEntry, remoteTag, requireSuccess } from "../scripts/release-check.mjs";
+
+test("RR-01: remote tags prefer peeled refs and fail closed on unavailable or invalid output", () => {
+  const a = "a".repeat(40), b = "b".repeat(40), ref = "refs/tags/v2.0.0";
+  const resolve = (stdout, extra = {}) => remoteTag("v2.0.0", ".", "origin", (cmd, args) => {
+    assert.equal(cmd, "git");
+    assert.deepEqual(args, ["ls-remote", "origin", ref, `${ref}^{}`]);
+    return { status: 0, stdout, ...extra };
+  });
+  assert.equal(resolve(`${a}\t${ref}\r\n`), a);
+  assert.equal(resolve(`${b}\t${ref}^{}\n${a}\t${ref}\n`), b);
+  assert.notEqual(resolve(`${b}\t${ref}\n`), a, "moved lightweight tag");
+  assert.equal(resolve(""), "", "only a successful empty response means deleted");
+  for (const extra of [{ status: 128 }, { status: null, error: { code: "ENOENT" } }, { status: null, signal: "SIGTERM" }]) assert.throws(() => resolve("", extra), /failed/);
+  assert.throws(() => resolve("A\0c\0c\0e\0s\0s"), /Invalid git/);
+  assert.throws(() => resolve(`${b}\t${ref}^{}\n`), /no tag ref/);
+  assert.throws(() => resolve(`${a}\t${ref}\n${b}\t${ref}\n`), /Invalid git/);
+  assert.throws(() => requireSuccess({ status: 1, stdout: '{"error":"EPERM"}' }, "npm pack"), /npm pack failed.*EPERM/);
+});
+
+test("RR-01: npm pack formats validate required fields before path access", () => {
+  const entry = { filename: "cli-ping-2.0.0.tgz", integrity: "sha512-x" };
+  for (const value of [[entry], { "cli-ping": entry }, entry]) assert.equal(packEntry(value), entry);
+  for (const value of [null, [], {}, { error: { code: "EPERM" } }, [entry, entry], [{ ...entry, filename: "../x.tgz" }], [{ ...entry, filename: undefined }], [{ ...entry, integrity: undefined }]]) assert.throws(() => packEntry(value), /exactly one entry/);
+});
+
+test("RR-01: a parent observes a nonzero rehearsal exit on an induced failure", () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-rehearsal-fail-"));
+  try {
+    const child = spawnSync(process.execPath, [path.resolve("scripts/qualify/release-rehearsal.mjs")], { cwd, encoding: "utf8", timeout: 30000 });
+    assert.equal(child.status, 1, child.stderr);
+    const report = JSON.parse(child.stdout);
+    assert.equal(report.ok, false);
+    assert.match(report.error, /package\.json/);
+    assert.doesNotMatch(report.error, /ERR_INVALID_ARG_TYPE/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
 
 const CHANGELOG = "# Changelog\n\n## [2.1.0] — 2027-01-02\n\n### Fixed\n\n- A thing.\n\n## [2.0.1-rc.1] — 2027-01-01\n\n- RC notes.\n\n## [2.0.0] — Unreleased (release date set when tagged)\n\n- Draft.\n\n## [1.9.0] — 2026-01-01\n\n";
 

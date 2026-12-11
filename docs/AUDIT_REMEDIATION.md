@@ -1,5 +1,7 @@
 # Independent audit remediation
 
+**Targeted update, 2026-12-11:** [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md) supersedes historical external-status claims below. Owner verified Claude/Codex completion, Codex trust and public iPhone delivery. ntfy residual risk is **pending owner approval**, not accepted. Managed Docker is now loopback-only; the previous default was LAN despite earlier documentation. Current zero CodeQL inventory does not establish individual historical alert resolution.
+
 | | |
 |---|---|
 | Reviewed candidate | `9b03d8fe25b6f3c89ff644ad619a25ec6be8d3fc` (verdict: **NOT READY FOR RELEASE**) |

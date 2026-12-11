@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { packEntry, remoteTag, requireSuccess } from "../release-check.mjs";
 
 const repo = process.cwd();
 const script = path.join(repo, "scripts", "release-check.mjs");
@@ -15,13 +16,13 @@ const check = (name, ok, detail = "") => (report.checks[name] = { ok: !!ok, deta
 const win = process.platform === "win32";
 // npm's own entry point, run by this Node: no shell, so paths are never parsed as commands.
 const npmCli = path.join(path.dirname(process.execPath), win ? "." : "../lib", "node_modules", "npm", "bin", "npm-cli.js");
-const run = (cmd, args, opts = {}) => spawnSync(...(cmd === "npm" ? [process.execPath, [npmCli, ...args]] : [cmd, args]), { encoding: "utf8", ...opts });
-const rc = (args, cwd = repo, env = process.env) => run(process.execPath, [script, ...args], { cwd, env });
+const cacheEnv = { ...process.env, npm_config_cache: path.join(root, "npm-cache"), NPM_CONFIG_CACHE: path.join(root, "npm-cache") };
+const run = (cmd, args, opts = {}) => spawnSync(...(cmd === "npm" ? [process.execPath, [npmCli, ...args]] : [cmd, args]), { encoding: "utf8", timeout: 120000, env: cacheEnv, ...opts });
+const rc = (args, cwd = repo, env = cacheEnv) => run(process.execPath, [script, ...args], { cwd, env });
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-const sh = (cwd, line) => run("bash", ["-c", line], { cwd });
 
 try {
-  report.npm = run("npm", ["--version"]).stdout.trim();
+  report.npm = requireSuccess(run("npm", ["--version"]), "npm --version").trim();
   const pkg = JSON.parse(fs.readFileSync(path.join(repo, "package.json"), "utf8"));
   const changelog = fs.readFileSync(path.join(repo, "CHANGELOG.md"), "utf8");
 
@@ -62,12 +63,12 @@ try {
   const anc = (sha) => run("git", ["merge-base", "--is-ancestor", sha, "main"], { cwd: g }).status;
   check("ancestry: a commit on main passes, a side-branch commit is refused", anc(a) === 0 && anc(b) === 1, `main ${anc(a)}, side ${anc(b)}`);
 
-  // 3. Tag still points at the verified commit (the workflow's exact pipeline), incl. a moved tag.
+  // 3. Preserve the workflow's tag semantics without a platform-specific shell pipeline.
   const origin = path.join(root, "origin.git");
   git(root, "init", "-q", "--bare", origin);
   git(g, "remote", "add", "origin", origin);
   git(g, "push", "-q", "origin", "main", "side");
-  const tagNow = (tag) => sh(g, `git ls-remote origin "refs/tags/${tag}" "refs/tags/${tag}^{}" | sort -k2 | tail -n 1 | cut -f1`).stdout.trim();
+  const tagNow = (tag) => remoteTag(tag, g);
   git(g, "tag", "v9.9.9", a);
   git(g, "tag", "-a", "-m", "annotated", "v9.9.8", a);
   git(g, "push", "-q", "origin", "v9.9.9", "v9.9.8");
@@ -83,10 +84,12 @@ try {
   const dist = path.join(root, "dist");
   fs.mkdirSync(dist);
   const packed = run("npm", ["pack", "--json", "--pack-destination", dist], { cwd: repo });
+  requireSuccess(packed, "npm pack");
   fs.writeFileSync(path.join(root, "pack.json"), packed.stdout);
   const parsedPack = JSON.parse(packed.stdout);
-  const [entry] = Array.isArray(parsedPack) ? parsedPack : Object.values(parsedPack);
-  const outs = Object.fromEntries(rc(["pack-outputs", path.join(root, "pack.json"), dist]).stdout.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  const entry = packEntry(parsedPack);
+  if (!Array.isArray(entry.files) || entry.files.some((f) => typeof f?.path !== "string") || !Number.isFinite(entry.size) || !Number.isFinite(entry.unpackedSize)) throw new Error("npm pack returned invalid inventory or size fields");
+  const outs = Object.fromEntries(requireSuccess(rc(["pack-outputs", path.join(root, "pack.json"), dist]), "pack-outputs").trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   const tgz = fs.readFileSync(path.join(dist, entry.filename));
   const sha512 = `sha512-${crypto.createHash("sha512").update(tgz).digest("base64")}`;
   const sha256 = crypto.createHash("sha256").update(tgz).digest("hex");
@@ -105,9 +108,10 @@ try {
   const prefix = path.join(root, "install");
   const home = path.join(root, "home");
   fs.mkdirSync(home);
-  const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, "AppData", "Roaming"), LOCALAPPDATA: path.join(home, "AppData", "Local"), XDG_CONFIG_HOME: path.join(home, ".config"), npm_config_cache: path.join(root, "npm-cache") };
+  const env = { ...cacheEnv, HOME: home, USERPROFILE: home, APPDATA: path.join(home, "AppData", "Roaming"), LOCALAPPDATA: path.join(home, "AppData", "Local"), XDG_CONFIG_HOME: path.join(home, ".config") };
   for (const k of Object.keys(env)) if (/^(CLI_PING|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI|COPILOT|CURSOR|QODER|OPENCODE|PI_)/.test(k)) delete env[k];
   const inst = run("npm", ["install", "--prefix", prefix, "--no-audit", "--no-fund", "--ignore-scripts", path.join(dist, entry.filename)], { env });
+  requireSuccess(inst, "npm install tarball");
   const bin = path.join(prefix, "node_modules", "cli-ping", "bin", "cli-ping.mjs");
   const ver = run(process.execPath, [bin, "--version"], { env, cwd: home });
   const help = run(process.execPath, [bin, "--help"], { env, cwd: home });
@@ -117,16 +121,17 @@ try {
   check("install: --version and --help wrote nothing to the isolated home", fs.readdirSync(home).filter((n) => n !== "AppData").length === 0, fs.readdirSync(home).join(","));
 
   // 6. Publish state against the real registry (read-only `npm view`).
-  const state = (spec, integrity) => rc(["state", spec, integrity]).stdout.trim();
-  const published = { versions: JSON.parse(run("npm", ["view", "cli-ping", "versions", "--json"]).stdout || "[]"), "dist-tags": JSON.parse(run("npm", ["view", "cli-ping", "dist-tags", "--json"]).stdout || "{}") };
+  const state = (spec, integrity) => requireSuccess(rc(["state", spec, integrity]), "registry state").trim();
+  const published = { versions: JSON.parse(requireSuccess(run("npm", ["view", "cli-ping", "versions", "--json"]), "npm view versions")), "dist-tags": JSON.parse(requireSuccess(run("npm", ["view", "cli-ping", "dist-tags", "--json"]), "npm view dist-tags")) };
   const tags = published["dist-tags"];
   const last = (Array.isArray(tags) ? tags[0] : tags).latest; // npm 12 wraps --json values in an array
-  const lastIntegrity = JSON.parse(run("npm", ["view", `cli-ping@${last}`, "dist.integrity", "--json"]).stdout || "null");
+  if (typeof last !== "string" || !last) throw new Error("Registry returned no latest version");
+  const lastIntegrity = JSON.parse(requireSuccess(run("npm", ["view", `cli-ping@${last}`, "dist.integrity", "--json"]), "npm view integrity"));
   report.registry = { versions: published.versions, distTags: published["dist-tags"] };
   check(`state: cli-ping@${pkg.version} is absent (would publish)`, state(`cli-ping@${pkg.version}`, entry.integrity) === "absent");
   check(`state: an existing version (${last}) with different contents is refused`, state(`cli-ping@${last}`, entry.integrity) === "different");
   check(`state: re-running for the same tarball (${last}) is a no-op`, state(`cli-ping@${last}`, lastIntegrity) === "same");
-  const offline = rc(["state", `cli-ping@${pkg.version}`, entry.integrity], repo, { ...process.env, npm_config_registry: "http://127.0.0.1:9/", npm_config_fetch_retries: "0", npm_config_fetch_timeout: "2000" });
+  const offline = rc(["state", `cli-ping@${pkg.version}`, entry.integrity], repo, { ...cacheEnv, npm_config_registry: "http://127.0.0.1:9/", npm_config_fetch_retries: "0", npm_config_fetch_timeout: "2000" });
   check("state: an unreachable registry fails closed (never assumes absent)", offline.status !== 0, (offline.stderr || "").trim().split("\n").pop());
 } catch (err) {
   report.error = err.stack || String(err);

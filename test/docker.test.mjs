@@ -111,7 +111,7 @@ test("tryStartDockerDaemon requires consent and never uses sudo", () => {
 test("buildRunArgs pins the image, labels the container and makes exposure explicit", () => {
   const lan = buildRunArgs({ port: 9000, baseUrl: "http://10.0.0.5:9000" });
   assert.ok(lan.includes(`${MANAGED_LABEL}=true`));
-  assert.ok(lan.includes("0.0.0.0:9000:80"));
+  assert.ok(lan.includes("127.0.0.1:9000:80"));
   assert.ok(lan.includes("NTFY_BASE_URL=http://10.0.0.5:9000"));
   assert.ok(!lan.some((a) => a.startsWith("NTFY_UPSTREAM_BASE_URL")), "upstream relay is opt-in");
   assert.ok(!lan.some((a) => a.startsWith("NTFY_AUTH")), "auth is opt-in");
@@ -123,6 +123,13 @@ test("buildRunArgs pins the image, labels the container and makes exposure expli
   assert.ok(local.includes("NTFY_UPSTREAM_BASE_URL=https://ntfy.sh"));
   assert.ok(local.includes("NTFY_AUTH_DEFAULT_ACCESS=deny-all"));
   assert.equal(DEFAULT_NTFY_PORT, 8085);
+});
+
+test("RR-05: managed ntfy refuses network binds before any Docker command", async () => {
+  for (const bindAddress of ["0.0.0.0", "::", "192.168.1.2", "127.0.0.2", "localhost", ""]) {
+    assert.throws(() => buildRunArgs({ bindAddress, auth: true }), /must bind to 127/);
+    await assert.rejects(pullAndStartNtfyContainer({ bindAddress, spawnSyncImpl: () => assert.fail("Docker must not run") }), /must bind to 127/);
+  }
 });
 
 test("inspectContainer distinguishes missing, managed and foreign containers", () => {

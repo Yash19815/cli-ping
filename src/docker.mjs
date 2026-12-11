@@ -185,13 +185,14 @@ export function isPortFree(port, host = "0.0.0.0") {
 export function buildRunArgs({
   port = DEFAULT_NTFY_PORT,
   baseUrl,
-  bindAddress = "0.0.0.0",
+  bindAddress = "127.0.0.1",
   containerName = DEFAULT_CONTAINER_NAME,
   image = NTFY_IMAGE,
   upstream = false,
   auth = false,
   owner = "",
 } = {}) {
+  if (bindAddress !== "127.0.0.1") throw new Error("Managed ntfy deployments must bind to 127.0.0.1 while upstream CVEs remain unresolved. Use an externally managed, secured server for network access.");
   const volumes = volumeNames(containerName);
   const args = [
     "run",
@@ -249,6 +250,7 @@ export async function pullAndStartNtfyContainer(options = {}) {
     nowMs = Date.now(),
   } = options;
   if (!validateContainerName(containerName)) throw new Error(`Invalid container name: ${containerName}`);
+  const runArgs = buildRunArgs({ ...options, containerName, image, port, owner });
   const docker = (args, extra = {}) => spawnSyncImpl("docker", args, { encoding: "utf8", ...(env ? { env } : {}), ...extra });
   const inspect = (ref) => inspectContainer(ref, { spawnSyncImpl, env });
   const detail = (r) => (r.stderr || r.stdout || "").trim();
@@ -264,7 +266,6 @@ export async function pullAndStartNtfyContainer(options = {}) {
     throw new Error(`The container '${containerName}' belongs to another cli-ping installation on this Docker engine. It was left untouched.`);
   }
 
-  const runArgs = buildRunArgs({ ...options, containerName, image, port, owner });
   const configHash = crypto.createHash("sha256").update(runArgs.join("\0")).digest("hex").slice(0, 16);
   const healthUrl = `http://127.0.0.1:${port}`;
   const result = { containerName, port, baseUrl: options.baseUrl, replaced: false, reused: false, containerId: existing.id || "" };
