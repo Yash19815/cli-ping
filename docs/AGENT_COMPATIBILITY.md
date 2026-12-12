@@ -49,7 +49,7 @@ Live evidence covers the owner observations above and implementation-side Window
 | OpenAI Codex CLI | ✓ `UserPromptSubmit` | ✓ `Stop` | — | ✓ `PermissionRequest` | — | ✓ `session_id` | ✓ | Spec, Mock-tested; hooks need trust in `/hooks` |
 | Gemini CLI | ✓ `BeforeAgent` | ✓ `AfterAgent` | ◐ `Notification` | ✓ `Notification` (`ToolPermission`) | — | ✓ `session_id` | ✓ | Spec, Mock-tested |
 | GitHub Copilot CLI | ✓ `userPromptSubmitted` | ✓ `agentStop` | ✓ `notification` (`elicitation_dialog`) | ✓ `notification` (`permission_prompt`) | ✓ `errorOccurred` (non-recoverable only) | ✓ `sessionId` | ✓ | Spec, Mock-tested |
-| Cursor CLI | ◐ `beforeSubmitPrompt` (unverified for the CLI) | ✓ `stop` (`completed`) | — | — | ✓ `stop` (`status: error`) | ✓ `conversation_id` | ✓ | Spec (IDE docs only), Mock-tested |
+| Cursor (desktop agent; CLI unconfirmed) | ◐ `beforeSubmitPrompt` (unconfirmed for the CLI) | ◐ `stop` (`completed`; unconfirmed for the CLI) | — | — | ◐ `stop` (`status: error`) | ✓ `conversation_id` | ✓ | Spec (desktop Agents Window docs, 2026-12-13), Mock-tested; CLI not verified, see #3 |
 | Qoder CLI | ✓ `UserPromptSubmit` | ✓ `Stop` | ✓ `Notification` | ✓ `Notification` | — | ✓ `session_id` | ✓ | Spec, Mock-tested |
 | OpenCode V2 (2.4.5, 2.5.0) | ✓ `session.execution.started` | ✓ `session.execution.succeeded` | — | ✓ `permission.asked` | ✓ `session.execution.failed` | ✓ `sessionID` | ✓ | Live 14/14 each, Windows stub model; Mock-tested |
 | OpenCode V1 (1.3.17, 1.19.6 tested) | ✓ user `message.updated` / `session.status` busy | ✓ `session.idle` | — | ✓ `permission.asked` / pending `permission.updated` | ✓ `session.error` | ✓ `sessionID` | ✓ | Live 14/14 each, Windows stub model; Mock-tested |
@@ -116,7 +116,11 @@ Claude Code offers `async: true`, but async hooks are killed in non-interactive 
 ### Cursor CLI — <https://cursor.com/docs/agent/hooks> (the page redirected to docs.grok.com during research)
 
 - The file is `~/.cursor/hooks.json` (`{version: 1, hooks: {...}}`).
-- The documentation describes the hooks of the Cursor **IDE agent**. Whether `cursor-agent` (CLI) runs the same hooks could not be confirmed. Treat this integration as unverified until someone reports a Live check.
+- **Product change (2026-11-30):** Cursor was renamed **Grok Build**, and `cursor.com/docs` now redirects to `docs.grok.com`. As of 2026-12-13 three surfaces exist, and the evidence differs for each:
+  - **Desktop app (Agents Window, formerly the Cursor editor agent):** documents `~/.cursor/hooks.json` with `beforeSubmitPrompt` and `stop`. This adapter matches it. Level: Spec, Mock-tested. Not live-verified.
+  - **Legacy `cursor-agent` CLI:** **unconfirmed, with contrary evidence.** A January 2026 community source review found no caller for `stop` or `beforeSubmitPrompt` in the CLI. Later reports describe a Linux-only failure to run `hooks.json` (2026-08) and missing events (2026-06). If the CLI does not fire `stop`, this integration sends nothing for CLI users.
+  - **`grok` Terminal UI (the successor CLI):** reads `~/.grok/hooks/*.json` and also, per its docs, `.cursor/hooks.json` and `.claude/settings.json` (<https://docs.grok.com/build/features/hooks>). Not live-verified. **Known risk:** with both the cli-ping Claude and Cursor hooks installed, a `grok` turn may produce two alerts, labelled *Claude Code* and *Cursor CLI*. cli-ping has no `grok` adapter.
+- The adapter keeps its id `cursor` and its display name *Cursor CLI* so that existing configs, per-agent settings and notification titles keep working. Setup's reload hint states the CLI caveat. Evidence and sources: [V2.0.1_INVESTIGATION.md](V2.0.1_INVESTIGATION.md#3-cursor-cli-hooks).
 - `stop` with `status: aborted` (the user pressed Stop) is ignored, and `status: error` becomes *Error*.
 - `beforeSubmitPrompt` receives `{}`. The documentation does not say whether an omitted `continue` defaults to `true`. If prompts are blocked after installation, report it and run `cli-ping --uninstall`.
 

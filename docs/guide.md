@@ -146,7 +146,7 @@ cli-ping --uninstall                     # remove every hook cli-ping added
 | OpenAI Codex CLI | ✓ | ✓ permission | — |
 | Gemini CLI | ✓ | ✓ | — |
 | GitHub Copilot CLI | ✓ | ✓ | ✓ |
-| Cursor CLI | ✓ | — | ✓ |
+| Cursor (desktop agent; CLI unconfirmed) | ✓ | — | ✓ |
 | Qoder CLI | ✓ | ✓ | — |
 | OpenCode (V1 and V2) | ✓ | ✓ permission | ✓ |
 | Pi Coding Agent | ✓ | ✓ | — |
