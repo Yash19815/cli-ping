@@ -61,7 +61,7 @@ Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](M
 | Item | Status |
 |---|---|
 | Branch | `fix/v2.0.1-live-issues` (draft PR; not tagged, not published, `package.json` still `2.0.0`) |
-| Issues | #10 fixed and live-qualified with a stub model (real-model checks pending), #3 documented (live check pending), #1 partially qualified |
+| Issues | #10: corrected after independent acceptance round 1, live-qualified with a stub model (real-model checks and the persistent-process policy pending). #3: documented (live check pending). #1: partially qualified. |
 | Live agent checks | Claude Code 2.1.346 and OpenCode 1.3.17 (stub model, Windows); see the [v2.0.1 matrix](AGENT_COMPATIBILITY.md#v201-qualification-matrix) |
 | Manual checks still required | [MANUAL_QUALIFICATION.md](MANUAL_QUALIFICATION.md) |
 | Before tagging | Set the version to `2.0.1`, date the CHANGELOG, and follow the steps below with `2.0.1` |
@@ -109,7 +109,7 @@ Test the candidate from the checkout or its tarball, not `npx`. A throwaway `CLI
 
 | Agent | Version | OS | Done | Input/permission | No duplicates | Tester |
 |---|---|---|---|---|---|---|
-| Claude Code | 2.1.346 | Windows 11 | ✓ Live (stub model), incl. background waits | Synthetic only (`-p` has no prompts) | ✓ one alert per logical task | v2.0.1 candidate qualification, 2026-12-13 |
+| Claude Code | 2.1.346 | Windows 11 | ✓ Live (stub model), including background waits (ordering and duration checked) | Synthetic only (`-p` has no prompts) | ✓ one alert per finite logical task. A running server: no *Done* (strict policy). | v2.0.1 candidate qualification round 2, 2026-12-13 |
 | OpenAI Codex CLI | 0.172.0 (installed, not run) | | Synthetic | Synthetic | | |
 | Gemini CLI | | | Synthetic | Synthetic | | |
 | GitHub Copilot CLI | | | Synthetic | Synthetic | | |

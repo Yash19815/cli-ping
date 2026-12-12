@@ -3,10 +3,12 @@
 // Messages API (no account, no tokens, no remote model). Runs the real
 // `claude` binary in print mode with a throwaway HOME and CLAUDE_CONFIG_DIR,
 // installs the cli-ping candidate from this checkout, records every raw hook
-// payload, and counts alerts at a local ntfy sink.
+// payload, and checks the alerts at a local ntfy sink: how many, when (after
+// the last Stop, never while finite work runs) and with which duration.
 //
 //   cd <cli-ping checkout> && node scripts/qualify/claude-live.mjs <claude-binary> <scenario>
-//   scenarios: plain | single | sequential | parallel | persistent
+//   scenarios: plain | single | long | sequential | parallel | persistent
+//   add `legacy` as a third argument for waitForBackgroundTasks: false (v2.0.0 behaviour, reproduces #10)
 //
 // Prints one JSON report on stdout. Exit 0 = every check passed.
 import assert from "node:assert/strict";
@@ -18,7 +20,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 
 const [exe, scenario = "single"] = process.argv.slice(2);
-const SCENARIOS = ["plain", "single", "sequential", "parallel", "persistent"];
+const SCENARIOS = ["plain", "single", "long", "sequential", "parallel", "persistent"];
 if (!exe || !SCENARIOS.includes(scenario)) {
   console.error(`usage: node scripts/qualify/claude-live.mjs <claude-binary> <${SCENARIOS.join("|")}>`);
   process.exit(2);
@@ -32,9 +34,7 @@ fs.mkdirSync(home);
 fs.mkdirSync(work);
 const capture = path.join(root, "hook-payloads.jsonl");
 const MARK = `cli-ping-live-${crypto.randomBytes(6).toString("hex")}`;
-// `legacy` sets backgroundWaitSeconds 0, the v2.0.0 code path, to reproduce issue #10.
 const legacy = process.argv[4] === "legacy";
-const WAIT_S = legacy ? 0 : 8; // backgroundWaitSeconds for this run
 
 // --- isolation: nothing may point at the real home or Claude config ----------
 const env = Object.fromEntries(
@@ -74,6 +74,7 @@ const say = (text) => ({ kind: "text", text });
 const SCRIPTS = {
   plain: [say("No background work needed. Done.")],
   single: [bg(4, "build"), say("Waiting for the build."), say("The build finished. All done.")],
+  long: [bg(20, "build"), say("Waiting for the build."), say("The build finished. All done.")],
   sequential: [bg(3, "build"), say("Waiting for the build."), bg(3, "test"), say("Waiting for the tests."), say("Build and tests finished.")],
   parallel: [{ kind: "bg2", a: 3, b: 6 }, say("Waiting for both commands."), say("One finished, waiting for the other."), say("Both finished.")],
   persistent: [bg(3600, "devserver"), say("The dev server is running. Done.")],
@@ -151,7 +152,7 @@ const cli = (...args) => spawnSync(process.execPath, [path.join(repo, "bin", "cl
 const setup = cli("--yes", "--agents", "claude", "--server", `http://127.0.0.1:${sink.address().port}`, "--topic", "live-claude", "--privacy", "standard", "--min-seconds", "0");
 assert.equal(setup.status, 0, setup.stderr || setup.stdout);
 const cfgPath = path.join(home, ".cli-ping", "config.json");
-fs.writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgPath, "utf8")), backgroundWaitSeconds: WAIT_S }, null, 2));
+if (legacy) fs.writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgPath, "utf8")), waitForBackgroundTasks: false }, null, 2));
 const settingsPath = path.join(env.CLAUDE_CONFIG_DIR, "settings.json");
 const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
 const recorder = path.join(root, "record.mjs");
@@ -173,8 +174,8 @@ const run = await new Promise((resolve) => {
   const killer = setTimeout(() => child.kill(), 120_000);
   child.on("close", (code) => (clearTimeout(killer), resolve({ code, out: out.slice(-400), err: err.slice(-600), ms: Date.now() - t0 })));
 });
-// Give a held Stop's deferred release time to fire after Claude exits.
-await new Promise((r) => setTimeout(r, (scenario === "persistent" ? WAIT_S + 6 : 4) * 1000));
+// Let the last hook's delivery land.
+await new Promise((r) => setTimeout(r, 3000));
 
 const payloads = fs.existsSync(capture) ? fs.readFileSync(capture, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
 const stops = payloads.filter((p) => p.payload.hook_event_name === "Stop");
@@ -184,11 +185,11 @@ const report = {
   claude: version,
   os: `${process.platform} ${os.release()}`,
   scenario,
-  mode: legacy ? "legacy (backgroundWaitSeconds 0)" : `candidate (backgroundWaitSeconds ${WAIT_S})`,
+  mode: legacy ? "legacy (waitForBackgroundTasks: false)" : "candidate (default)",
   exit: run.code,
   runMs: run.ms,
   modelRequests: requests.filter((r) => r.main).length,
-  events: payloads.map((p) => p.payload.hook_event_name),
+  events: payloads.map((p) => `${p.payload.hook_event_name}@${p.at - t0}`),
   stops: stops.map((p) => ({ background_tasks: p.payload.background_tasks, has_field: "background_tasks" in p.payload, session_crons: p.payload.session_crons })),
   alerts: alerts.map((a) => ({ title: a.title, body: a.body, afterMs: a.at - t0 })),
   stderr: run.err,
@@ -199,11 +200,35 @@ const check = (name, ok) => checks.push({ name, ok: Boolean(ok) });
 if (scenario === "persistent") check("claude -p keeps waiting for the persistent task (stopped by the harness)", run.code !== 0 && run.ms >= 119_000);
 else check("claude exited 0", run.code === 0);
 check("Stop payload carries background_tasks", stops.length > 0 && stops.every((s) => Array.isArray(s.payload.background_tasks)));
-const pauses = stops.filter((s) => s.payload.background_tasks?.length > 0).length;
-if (legacy) check("legacy path: one alert per Stop, pauses included (issue #10 reproduced)", pauses > 0 && done.length === stops.length);
-else check("exactly one Task finished alert", done.length === 1);
-if (scenario !== "plain" && scenario !== "persistent") check("Claude paused at least once with running background tasks", stops.some((s) => s.payload.background_tasks.length > 0));
-if (scenario === "persistent") check("the alert arrived only after the wait limit", done.length === 1 && done[0].at - t0 >= WAIT_S * 1000);
+const pauses = stops.filter((s) => s.payload.background_tasks?.length > 0);
+const seconds = (body) => {
+  const m = /after (?:(\d+)h )?(?:(\d+)m ?)?(?:(\d+)s)?$/.exec(body || "");
+  return m ? (Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0)) : null;
+};
+if (legacy) check("legacy path: one alert per Stop, pauses included (issue #10 reproduced)", pauses.length > 0 && done.length === stops.length);
+else if (scenario === "persistent") {
+  // Metadata cannot tell a server from a long build: no completion is claimed while it runs.
+  check("no Done while the background server runs", done.length === 0);
+  check("every Stop was held with the server listed", pauses.length === stops.length);
+} else {
+  const ups = payloads.find((p) => p.payload.hook_event_name === "UserPromptSubmit");
+  const last = stops.at(-1);
+  check("exactly one Task finished alert", done.length === 1);
+  check("the final Stop reported nothing in flight", last && last.payload.background_tasks.length === 0);
+  // The cli-ping hook and the recorder run side by side for the same Stop.
+  check("no alert while finite background work was in flight", done.every((a) => pauses.every((p) => a.at > p.at + 500)));
+  check("the alert came with the final Stop", done.length === 1 && last && done[0].at >= last.at - 2000);
+  const expected = ups && last ? Math.round((last.at - ups.at) / 1000) : null;
+  report.durationCheck = { reportedS: seconds(done[0]?.body), firstPromptToFinalStopS: expected };
+  check("the duration covers the whole task (first prompt to final Stop, ±2 s)", done.length === 1 && expected !== null && Math.abs(seconds(done[0].body) - expected) <= 2);
+  if (scenario !== "plain") check("Claude paused at least once with running background tasks", pauses.length > 0);
+}
+const ended = payloads.some((p) => p.payload.hook_event_name === "SessionEnd");
+report.sessionEnd = ended;
+const stateDir = path.join(home, ".cli-ping", "state");
+const holds = fs.existsSync(stateDir) ? fs.readdirSync(stateDir).filter((f) => f.endsWith(".hold")) : [];
+report.holdsLeft = holds.length;
+if (ended) check("no hold left after SessionEnd", holds.length === 0);
 report.checks = checks;
 report.ok = checks.every((c) => c.ok);
 // Raw Stop payloads as evidence, with local paths redacted.
