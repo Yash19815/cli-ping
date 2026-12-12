@@ -68,3 +68,16 @@ git diff --check
 ```
 
 The root `package.json` and published file paths remain unchanged. `CHANGELOG.md` records the documentation/media addition without changing the npm version.
+
+For a website preview with working media seeking, build first and use a range-capable static server:
+
+```powershell
+.venv/Scripts/python.exe -m mkdocs build --strict
+npx --yes http-server@14.1.1 site -a 127.0.0.1 -p 8767 -c-1
+```
+
+Open `http://127.0.0.1:8767/`. The existing MkDocs live server remains useful for documentation edits, but its HTTP 200 responses to Range requests prevented MP4 seeking in this environment. The range-capable preview returns HTTP 206. `http-server` is an ephemeral development tool, not a package dependency.
+
+`validate-layout.js`, `validate-playback.js` and `validate-performance.js` are Playwright tool functions. Run with the Playwright MCP `browser_run_code_unsafe` tool's `filename` argument. Layout tests expect the static build at port 8765; playback tests expect the range-capable server at 8767. Performance tests additionally use a reconstructed pre-change static fixture at 8766. The fixtures and full reports remain in ignored `evidence/`. Install `axe-core@4.11.0` only under ignored `brag-output/validation` for the two whole-page accessibility audits. Do not add it to the root package.
+
+Run `python brag-output/validate-media.py` and `python brag-output/validate-repository.py` for final file/container checks and the original-baseline package comparison. These checks use the locally retained evidence files from this production session; they do not send notifications or run CLI regression tests.

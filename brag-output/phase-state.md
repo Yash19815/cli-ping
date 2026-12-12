@@ -33,3 +33,14 @@
 - Existing hero, copy controls, event previews and interactive demo preserved. Surrounding section has no animation to disable under reduced motion.
 - Strict MkDocs, enhanced site checker, npm package check and diff whitespace check pass. Changelog records unreleased 2.0.1 documentation/UI change; package version unchanged.
 - Next: browser matrix, playback/caption/keyboard/fallback checks, relative performance, final media inspection, package path comparison, review commit and draft PR.
+
+## Phase D — validation complete
+
+- All six requested widths in light/dark pass; no overflow, unexpected console errors or initial video requests. Final video content ratio is 16:9.
+- axe-core whole-page audits: zero violations, 43 checks passed in both 360-light and 1440-dark cases.
+- Actual WebM/MP4 playback, measured captions, keyboard focus/play, volume, fullscreen, seek/end/replay, clipboard, hero preview, interactive status demo, no-JavaScript transcript/native controls and reduced-motion checks pass.
+- A preview-server Range limitation was isolated and resolved by using an ephemeral range-capable static server, port 8767. No production dependency was added. Python test servers were stopped.
+- Final strict MkDocs/site/package/diff checks pass. 26 package file paths unchanged; protected implementation/release/security/evidence paths unchanged; stash preserved; no caches or private paths in committed additions.
+- Site size 8,653,432 B; final initial bytes 188,964 versus baseline 131,864, no eager video. CLS 0 in cold runs. Detailed report records timing/measurement limits.
+- Master and website files decoded and inspected; fast-start MP4, 1185 frames, 39.5-second picture; no black intervals or clipping. Captions follow measured audio. Audio naturalness and physical cross-browser/device review remain unverified by this host.
+- Context Mode end-of-validation checkpoint: 488,191 B kept out, 58.6%; reports retained locally. Next: final review commit, push feature branch, create draft PR. Do not merge or deploy.

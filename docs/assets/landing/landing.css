@@ -104,7 +104,7 @@ button[aria-pressed='true'] { color: var(--text); background: var(--elevated); b
 .section-heading > p { margin-block-start: 12px; }
 .launch-section .eyebrow { margin-block: 0 12px; }
 .launch-film { margin: 0; }
-.launch-player { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: #09090b; }
+.launch-player { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); box-shadow: 0 0 0 1px var(--border); background: #09090b; }
 .launch-player video { display: block; inline-size: 100%; block-size: 100%; aspect-ratio: 16 / 9; color-scheme: dark; }
 .launch-play { position: absolute; inset: 0; margin: auto; display: flex; align-items: center; gap: 12px; inline-size: max-content; max-inline-size: calc(100% - 32px); block-size: max-content; min-block-size: 64px; padding: 12px 24px; border: 1px solid #a1a1aa; border-radius: 999px; background: #fafafa; color: #09090b; box-shadow: 0 4px 32px #0005; text-align: start; font-weight: 600; }
 .launch-play:hover { background: #e4e4e7; }

@@ -1,0 +1,53 @@
+async (page) => {
+  const browser = page.context().browser();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const test = await context.newPage();
+  const errors = [];
+  test.on('pageerror', error => errors.push(error.message));
+  await test.goto('http://127.0.0.1:8767/');
+  const initial = await test.locator('#launch-video').evaluate(video => ({ readyState: video.readyState, networkState: video.networkState, paused: video.paused }));
+  const play = test.getByRole('button', { name: 'Play The Waiting Game, a 39-second film with sound' });
+  await play.focus();
+  await test.keyboard.press('Enter');
+  await test.waitForFunction(() => document.getElementById('launch-video').currentTime > 0.25);
+  const webm = await test.locator('#launch-video').evaluate(video => ({ source: video.currentSrc, duration: video.duration, width: video.videoWidth, height: video.videoHeight, playing: !video.paused, focused: document.activeElement === video }));
+  await test.locator('#launch-video').evaluate(video => { video.pause(); video.currentTime = 19.7; video.volume = 0.4; });
+  await test.waitForFunction(() => document.getElementById('launch-video').textTracks[0].activeCues?.length > 0);
+  const captions = await test.locator('#launch-video').evaluate(video => ({ mode: video.textTracks[0].mode, language: video.textTracks[0].language, cues: video.textTracks[0].cues.length, active: [...video.textTracks[0].activeCues].map(cue => cue.text), volume: video.volume, fullscreenEnabled: document.fullscreenEnabled }));
+  await test.locator('#launch-video').screenshot({ path: 'brag-output/evidence/player-captions.png' });
+  let fullscreen;
+  try {
+    fullscreen = await test.locator('#launch-video').evaluate(async video => { await video.requestFullscreen(); const entered = document.fullscreenElement === video; await document.exitFullscreen(); return entered; });
+  } catch (error) { fullscreen = error.message; }
+  await test.locator('#launch-video').evaluate(async video => { video.src = 'assets/launch/the-waiting-game.mp4'; video.load(); await video.play(); });
+  await test.waitForFunction(() => document.getElementById('launch-video').currentTime > 0.25);
+  const mp4 = await test.locator('#launch-video').evaluate(video => ({ source: video.currentSrc, duration: video.duration, width: video.videoWidth, height: video.videoHeight, playing: !video.paused }));
+  await test.locator('#launch-video').evaluate(video => { video.pause(); video.currentTime = video.duration - 0.15; return video.play(); });
+  await test.waitForFunction(() => document.getElementById('launch-video').ended);
+  const replayVisible = await play.isVisible();
+  await test.locator('.hero-demo [data-event="input"]').click();
+  const heroPermission = await test.locator('#hero-notification-body').textContent();
+  await test.locator('[data-command="status"]').click();
+  const statusDemo = await test.locator('#command-status').isVisible();
+  await test.locator('[data-copy="hero-install"]').click();
+  await test.waitForFunction(() => document.getElementById('copy-status').textContent.length > 0);
+  const copyStatus = await test.locator('#copy-status').textContent();
+  await test.locator('#launch-transcript summary').click();
+  const transcriptOpen = await test.locator('#launch-transcript').getAttribute('open');
+  await context.close();
+  const noScript = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const plain = await noScript.newPage();
+  await plain.goto('http://127.0.0.1:8767/');
+  const native = await plain.locator('#launch-video').evaluate(video => ({ controls: video.controls, preload: video.preload, autoplay: video.autoplay, poster: video.poster }));
+  await plain.locator('#launch-transcript summary').click();
+  const noScriptTranscript = await plain.locator('#launch-transcript').getAttribute('open');
+  const noScriptOverlay = await plain.locator('#launch-play').isVisible();
+  await plain.locator('#launch-film').screenshot({ path: 'brag-output/evidence/site-no-javascript.png' });
+  await noScript.close();
+  const reduced = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+  const calm = await reduced.newPage();
+  await calm.goto('http://127.0.0.1:8767/');
+  const reducedMotion = await calm.evaluate(() => ({ requested: matchMedia('(prefers-reduced-motion: reduce)').matches, runningAnimations: document.getElementById('launch-film').getAnimations({ subtree: true }).length, paused: document.getElementById('launch-video').paused }));
+  await reduced.close();
+  return { initial, webm, mp4, captions, fullscreen, replayVisible, heroPermission, statusDemo, copyStatus, transcriptOpen, native, noScriptTranscript, noScriptOverlay, reducedMotion, errors };
+}
