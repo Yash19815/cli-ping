@@ -1,6 +1,6 @@
 # cli-ping — The Waiting Game
 
-Invocation: `/brag --voice --duration 38 --format landscape`. Full Brag workflow, local production only.
+Invocation: `/brag --voice --duration 39.5 --format landscape`. Full Brag workflow, local production only.
 
 ## Planning rubric
 
@@ -8,7 +8,7 @@ Invocation: `/brag --voice --duration 38 --format landscape`. Full Brag workflow
 2. **Claim:** “Stop watching your terminal.” The joke is an agent waiting for the developer who delegated the work.
 3. **Visual hook:** first-person hands submit a terminal task, then reach for a phone while the terminal stalls unnoticed.
 4. **Actual material:** landing-page terminal treatment, local fonts, terminal favicon/wordmark, green and amber notification palette. Runtime titles and event labels are reproduced faithfully.
-5. **Minimum satisfying duration:** 38 seconds, explicitly requested; eight scenes need room for the punchline and a three-second install hold.
+5. **Minimum satisfying duration:** 39.5 seconds, explicitly requested; eight scenes need room for the punchline and a three-second install hold.
 6. **Tone:** cinematic with dry humour; an ordinary permission prompt receives disproportionate dramatic attention.
 7. **Audio:** original restrained electronic score, original synthesized action sounds, local Kokoro male narration. Music withdraws at the realization.
 8. **Share caption:** You delegated the work. Your agent delegated the waiting. Stop watching your terminal with cli-ping.
@@ -30,8 +30,8 @@ Notification title: `Claude Code`. Bodies: `Needs your input`, `Task finished`, 
 | 14–18 | Cursor expands into a green signal; actual favicon and cli-ping wordmark resolve against website charcoal. | Meet cli-ping. | Controlled bass impact. Rhythm opens at reveal. |
 | 18–24 | Familiar desk in cleaner light. Terminal attention event travels through an explicitly labelled ntfy path to amber phone notification. Hand returns to keyboard; `y` appears there and agent resumes. | When your agent needs you, your phone lets you know. | Original double ping; approval key at terminal. Match phone into coffee view. |
 | 24–29 | First-person hand lifts ceramic coffee cup away from desk. Same laptop continues working. Phone shows green `Task finished`. | And when it's finished, you'll know that too. | Ascending chime, calm musical lift. Cup circle carries into graphic stage. |
-| 29–34 | Three large, staggered benefits: **Zero extra AI tokens. Zero npm dependencies. Free and open source.** Eight agent names arranged in two quiet rows. | Zero extra AI tokens. Zero npm dependencies. Completely open source. | Precise rhythmic typography. Collapse into install container. |
-| 34–38 | Actual branding; **Stop watching your terminal. Let your AI agent ping you.** Type `npx cli-ping`, completed by 35 seconds. `Free · MIT licensed · Windows · macOS · Linux`. | Stop watching your terminal. Let your AI agent ping you. | Original sonic signature; fade score at end. |
+| 29–35.5 | Three large, staggered benefits: **Zero extra AI tokens. Zero npm dependencies. Free and open source.** Eight agent names arranged in two quiet rows. | Zero extra AI tokens. Zero npm dependencies. Completely open source. | Precise rhythmic typography. Collapse into install container. |
+| 35.5–39.5 | Actual branding; **Stop watching your terminal. Let your AI agent ping you.** Type `npx cli-ping`, completed by 36.25 seconds. `Free · MIT licensed · Windows · macOS · Linux`. | Stop watching your terminal. Let your AI agent ping you. | Original sonic signature; fade score at end. |
 
 ## Voiceover production
 

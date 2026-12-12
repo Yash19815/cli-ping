@@ -1,0 +1,16 @@
+<template>
+<style>#root{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden}</style>
+<div id="root" data-composition-id="benefits" data-width="1920" data-height="1080"><div class="world" id="benefits-world"><div class="product-ground" data-layout-ignore></div><div class="shot-label">LESS WATCHING. MORE LIVING.</div><div class="benefits"><div class="benefit" id="b-one"><span class="number">01</span><span><strong>Zero</strong> extra AI tokens.</span></div><div class="benefit" id="b-two"><span class="number">02</span><span><strong>Zero</strong> npm dependencies.</span></div><div class="benefit" id="b-three"><span class="number">03</span><span>Free and <strong>open source.</strong></span></div></div><div class="agent-list" id="b-agents"><span>Claude Code</span><span>OpenAI Codex</span><span>Gemini CLI</span><span>GitHub Copilot CLI</span><span>Cursor CLI</span><span>Qoder CLI</span><span>OpenCode</span><span>Pi Coding Agent</span></div><div class="benefit-note">8 supported adapters. Events and live qualification vary by agent.</div></div></div>
+<script>
+{
+const tl = gsap.timeline({paused:true});
+
+tl.fromTo('#b-one',{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0% 0 0)',duration:0.5,ease:'power3.out'},0);
+tl.fromTo('#b-two',{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0% 0 0)',duration:0.5,ease:'power3.out'},2.0);
+tl.fromTo('#b-three',{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0% 0 0)',duration:0.5,ease:'power3.out'},4.0);
+tl.fromTo('#b-agents span',{opacity:0},{opacity:1,duration:0.2,stagger:0.065},0.3);
+
+window.__timelines['benefits'] = tl;
+}
+</script>
+</template>

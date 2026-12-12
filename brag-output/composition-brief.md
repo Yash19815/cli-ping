@@ -1,6 +1,6 @@
 # Hyperframes composition brief
 
-Create **The Waiting Game**, the 38-second cli-ping commercial specified in `brag-plan.md`. 1920 × 1080, 30 FPS, landscape; eight editable scene sub-compositions in `composition/compositions/`, root `composition/index.html`. Master output `brag.mp4` stays local and ignored.
+Create **The Waiting Game**, the 39.5-second cli-ping commercial specified in `brag-plan.md`. 1920 × 1080, 30 FPS, landscape; eight editable scene sub-compositions in `composition/compositions/`, root `composition/index.html`. Master output `brag.mp4` stays local and ignored.
 
 **LOOK:** warm charcoal desk (`#211b19`) at 00–14, then website ground `#09090b`, panels `#18181b`, text `#fafafa`, subdued `#a1a1aa`, attention `#f59e0b`, completion `#22c55e`. Inter 600 at 66–88 px for hero copy; JetBrains Mono 400–600 at 25–38 px for UI. Rounded graphite phone, bevelled laptop, soft amber desk lamp, 160 px safe margins. Dim original vector hands, no faces. Camera perspective 1500 px, moves 0.45–0.8 s, long-tailed arrivals; hold readable text still.
 

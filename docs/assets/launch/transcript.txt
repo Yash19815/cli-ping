@@ -1,0 +1,18 @@
+The Waiting Game — cli-ping
+English narration transcript
+
+You delegated the work. Brilliant.
+
+Naturally, you reward yourself with a little scrolling.
+
+Unfortunately, your AI delegated the waiting... back to you.
+
+Meet cli-ping.
+
+When your agent needs you, your phone lets you know.
+
+And when it's finished, you'll know that too.
+
+Zero extra AI tokens. Zero npm dependencies. Completely open source.
+
+Stop watching your terminal. Let your AI agent ping you.

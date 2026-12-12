@@ -1,0 +1,17 @@
+<template>
+<style>#root{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden}</style>
+<div id="root" data-composition-id="waiting" data-width="1920" data-height="1080"><div class="world" id="waiting-world"><div class="room" data-layout-ignore></div><div class="lamp" data-layout-ignore></div><div class="desk" data-layout-ignore></div><div class="plant" data-layout-ignore></div><div class="laptop" id="w-laptop"><div class="screen"><div class="terminal-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>claude-code — terminal</div><div class="terminal-copy"><p class="dim">❯ Fix the bug and run the tests.</p><div class="waiting-box"><p>Allow this command? [y/n]<span class="caret" id="w-caret"></span></p><p class="quiet">Waiting for approval...</p></div><p class="quiet" style="margin-top:22px">Tests run: 0 <span class="dim">·</span> Still needs you.</p></div></div><div class="keyboard" data-layout-ignore><div class="keys"></div><div class="trackpad"></div></div></div><div class="shot-label">THE AGENT HAS A QUESTION.</div><h1 class="shot-head">It can wait all day.</h1><div class="time-wasted">09:00 elapsed<br><span>00:00 progress while waiting</span></div></div></div>
+<script>
+{
+const tl = gsap.timeline({paused:true});
+
+tl.set('#w-laptop',{x:-12,y:90,scale:1.05,rotationX:0,rotationY:0});
+tl.fromTo('#waiting-world',{scale:0.9},{scale:1,duration:0.65,ease:'power3.out'},0);
+tl.to('#w-laptop',{scale:1.11,y:73,duration:0.65,ease:'power2.inOut'},1.8);
+tl.to('#w-caret',{backgroundColor:'#22c55e',duration:0.15},4.6);
+tl.to('#waiting-world',{scale:1.18,x:-90,y:-40,duration:0.35,ease:'power3.in'},4.65);
+tl.to('#w-caret',{opacity:0.15,duration:0.35,repeat:12,yoyo:true,ease:'steps(1)'},0.1);
+window.__timelines['waiting'] = tl;
+}
+</script>
+</template>

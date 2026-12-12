@@ -119,6 +119,7 @@ Start with `cli-ping --doctor`. Common causes:
 ## Project
 
 - [Website and documentation](https://yash19815.github.io/cli-ping/). Preview the landing page with the existing pinned Python environment; see [local preview instructions](docs/LANDING_PAGE_IMPLEMENTATION.md#local-preview). The Pages workflow builds and validates both the landing page and documentation.
+- [Launch film production](brag-output/README.md): editable Brag/Hyperframes sources, local Kokoro narration, rendering instructions and validation evidence. Video tools stay separate from the production npm package.
 
 - [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) · [Support](SUPPORT.md)
 - [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Architecture and audit notes](docs/AUDIT.md)
