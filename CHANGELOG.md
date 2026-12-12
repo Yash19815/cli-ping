@@ -4,6 +4,7 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ## [2.0.1] — Unreleased
 
+- 🎨 UI: Preserve skip-link text contrast on hover and increase landing-page badge, demonstration label and integration evidence text sizes.
 - 🎨 UI: Add The Waiting Game launch commercial directly below the landing-page hero, with local click-to-play video, captions, transcript and responsive native controls. Preserve the existing demonstrations and installation flow.
 - 📚 Documentation: Retain the editable full Brag/Hyperframes production, original sound design, asset licences and reproduction instructions separately from the npm package.
 

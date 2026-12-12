@@ -74,6 +74,15 @@
         ],
         "createdAt": "2026-12-12T05:48:57.601Z",
         "reason": "User confirmed exact launch narration and taglines and preservation of existing landing copy. This generated homepage duplicates the reviewed source copy."
+      },
+      {
+        "rule": "em-dash-overuse",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-12T09:31:13.516Z",
+        "reason": "Agent review: generated landing-page count includes literal CLI --flags and timestamped film transcript separators; these domain-specific strings must remain intact."
       }
     ]
   }
