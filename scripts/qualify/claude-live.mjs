@@ -148,6 +148,9 @@ env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${api.address().port}`;
 env.ANTHROPIC_API_KEY = `sk-ant-stub-${crypto.randomBytes(8).toString("hex")}`; // fake; accepted only by the stub
 
 // --- install the candidate, plus a raw payload recorder ----------------------
+// Setup registers Interrupt only for versions that have it: tell it which one runs here.
+const version = spawnSync(exe, ["--version"], { env, encoding: "utf8" }).stdout.trim();
+env.CLI_PING_CLAUDE_VERSION = version;
 const cli = (...args) => spawnSync(process.execPath, [path.join(repo, "bin", "cli-ping.mjs"), ...args], { env, encoding: "utf8", timeout: 60_000 });
 const setup = cli("--yes", "--agents", "claude", "--server", `http://127.0.0.1:${sink.address().port}`, "--topic", "live-claude", "--privacy", "standard", "--min-seconds", "0");
 assert.equal(setup.status, 0, setup.stderr || setup.stdout);
@@ -157,13 +160,13 @@ const settingsPath = path.join(env.CLAUDE_CONFIG_DIR, "settings.json");
 const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
 const recorder = path.join(root, "record.mjs");
 fs.writeFileSync(recorder, `import fs from "node:fs"; const t = fs.readFileSync(0, "utf8"); fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ at: Date.now(), payload: JSON.parse(t || "{}") }) + "\\n");\n`);
-for (const ev of ["UserPromptSubmit", "Stop", "StopFailure", "Notification", "SessionEnd"]) {
+const interruptRegistered = JSON.stringify(settings.hooks.Interrupt ?? []).includes("--event Cancel");
+for (const ev of ["UserPromptSubmit", "Stop", "StopFailure", "Notification", "SessionEnd", ...(interruptRegistered ? ["Interrupt"] : [])]) {
   (settings.hooks[ev] ||= []).push({ hooks: [{ type: "command", command: `node "${recorder.replace(/\\/g, "/")}"`, timeout: 10 }] });
 }
 fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
 // --- run ---------------------------------------------------------------------
-const version = spawnSync(exe, ["--version"], { env, encoding: "utf8" }).stdout.trim();
 const t0 = Date.now();
 const run = await new Promise((resolve) => {
   const child = spawn(exe, ["-p", `cli-ping live qualification (${scenario})`, "--permission-mode", "bypassPermissions", "--output-format", "text"], { cwd: work, env, windowsHide: true });
@@ -190,6 +193,15 @@ const report = {
   runMs: run.ms,
   modelRequests: requests.filter((r) => r.main).length,
   events: payloads.map((p) => `${p.payload.hook_event_name}@${p.at - t0}`),
+  // Turn identity evidence: which events carry prompt_id, and how it changes between turns.
+  promptIds: (() => {
+    const ids = new Map();
+    return payloads.map((p) => {
+      const id = p.payload.prompt_id;
+      if (id && !ids.has(id)) ids.set(id, `P${ids.size + 1}`);
+      return `${p.payload.hook_event_name}:${id ? ids.get(id) : "-"}`;
+    });
+  })(),
   stops: stops.map((p) => ({ background_tasks: p.payload.background_tasks, has_field: "background_tasks" in p.payload, session_crons: p.payload.session_crons })),
   alerts: alerts.map((a) => ({ title: a.title, body: a.body, afterMs: a.at - t0 })),
   stderr: run.err,
@@ -223,6 +235,18 @@ else if (scenario === "persistent") {
   check("the duration covers the whole task (first prompt to final Stop, ±2 s)", done.length === 1 && expected !== null && Math.abs(seconds(done[0].body) - expected) <= 2);
   if (scenario !== "plain") check("Claude paused at least once with running background tasks", pauses.length > 0);
 }
+// Version-aware Interrupt: registered where it exists, and Claude Code accepts the configuration.
+const [maj, min, pat] = (version.match(/(\d+)\.(\d+)\.(\d+)/) || []).slice(1).map(Number);
+const hasInterrupt = maj > 2 || (maj === 2 && (min > 1 || (min === 1 && pat >= 335)));
+report.interruptRegistered = interruptRegistered;
+check(`Interrupt registered only where it exists (${version})`, interruptRegistered === hasInterrupt);
+check("Claude Code reported no unknown hook event", !/unknown hook event/i.test(run.err));
+// Turn identity: each Stop carries the prompt_id of the UserPromptSubmit that opened its turn.
+const turnPairs = stops.map((s) => {
+  const opener = payloads.filter((p) => p.payload.hook_event_name === "UserPromptSubmit" && p.at <= s.at).at(-1);
+  return Boolean(opener && s.payload.prompt_id && opener.payload.prompt_id === s.payload.prompt_id);
+});
+check("every Stop has its turn's prompt_id (new for each turn, wakes included)", turnPairs.every(Boolean) && new Set(stops.map((s) => s.payload.prompt_id)).size === stops.length);
 const ended = payloads.some((p) => p.payload.hook_event_name === "SessionEnd");
 report.sessionEnd = ended;
 const stateDir = path.join(home, ".cli-ping", "state");

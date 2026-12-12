@@ -37,11 +37,13 @@ $b = "$env:LOCALAPPDATA\cli-ping-qual-backup-$(Get-Date -Format yyyyMMddHHmmss)"
 node scripts/qualify/agent-config-backup.mjs backup $b --agents codex   # list the agents you will test
 # ... run setup for those agents and do the checks ...
 node scripts/qualify/agent-config-backup.mjs restore $b                 # puts every file back, deletes new ones
-node scripts/qualify/agent-config-backup.mjs verify $b                  # exit 0 = identical to the backup
+node scripts/qualify/agent-config-backup.mjs verify $b                  # exit 0 = same content and permissions
 Remove-Item -Recurse $b                                                 # the backup may contain your ntfy token
 ```
 
-The backup is written owner-only. `~/.cli-ping/state` is never captured or restored, so sessions running meanwhile are not disturbed. If `restore` reports a difference, fix that file by hand from `$b\files` (the manifest maps each copy to its path) before you delete the backup.
+The backup copies and manifest are written owner-only before any byte lands; on a drive without permissions (FAT32, exFAT) the backup refuses to run. Each file's protection is recorded with its content: the Windows DACL, or the POSIX mode and owner. `restore` writes every file owner-only first, then puts the recorded protection back. A private file such as `~/.cli-ping/config.json` stays private, and a file that inherited its folder's permissions inherits them again. `verify` compares permissions as well as content, so a file whose protection was weakened is reported as `permissions differ`, never as restored.
+
+`~/.cli-ping/state` is never captured or restored, so sessions running meanwhile are not disturbed. A backup interrupted before its manifest was written is refused (`incomplete backup`); nothing is changed. A failed or damaged file does not stop the restore: each is reported (`could not restore`, `backup copy is damaged`), the rest is restored, and the exit code is 1. A file with custom protected Windows permissions (not cli-ping's owner-only DACL) cannot be replayed without administrator rights. It is left owner-only, which is stricter, and reported. Fix any reported file by hand from `$b\files` (the manifest maps each copy to its path) before you delete the backup.
 
 ## 1. Claude Code background waits (#10). Needs Claude model quota.
 
@@ -57,6 +59,8 @@ Use Option A. The default configuration applies: `waitForBackgroundTasks: true`,
 | 1.6 | Repeat 1.1 in default permission mode, and ask for a second command that needs approval while the first runs. | *Needs your input* about 6 s after the prompt appears. *Task finished* still arrives once, at the end. |
 | 1.7 | Repeat 1.1, but type `/exit` while it waits. Then run `claude --continue` with the same flags and ask a short question that takes more than 10 s. | Nothing on exit (`session_ended`). The new question's *Task finished* reports only its own duration. |
 | 1.8 | Two Option A windows at once, each doing 1.1. | One alert per session, each with its own duration. |
+| 1.9 | Check that setup registered `Interrupt` (Claude Code 2.1.335 or later): `$q\.claude\settings.json` has an `Interrupt` entry with `--event Cancel`. Repeat 1.1, and press Esc while Claude works on the result after the wait. Then ask a short unrelated question that takes more than 10 s. | Nothing on Esc (`cancelled` in `--history`). The unrelated question's *Task finished* reports only its own duration. No warning about an unknown hook event when Claude Code starts. |
+| 1.10 | Repeat 1.1, and press Esc while the background command is still running (Claude idle at the prompt is not interruptible: start a short second prompt first, then press Esc during it). Let the background command finish. | Nothing on Esc. When the command wakes Claude, that new turn is a new task: one *Task finished* timed from the wake-up, or none if it is shorter than `minSeconds`. |
 
 The server for 1.5 runs on loopback only, in the scratch folder, and stops when its process stops:
 

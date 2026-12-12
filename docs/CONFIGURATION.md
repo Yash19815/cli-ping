@@ -17,6 +17,8 @@ cli-ping keeps its settings in `~/.cli-ping/config.json` (schema version 2). You
 
 Set `CLI_PING_HOME` to use a different home directory, which is useful for tests or portable setups.
 
+Setup registers Claude Code's `Interrupt` hook only for Claude Code 2.1.335 or later, which it detects with `claude --version`. If `claude` is not on `PATH` (for example, you use only an editor extension), set `CLI_PING_CLAUDE_VERSION` (such as `2.1.346`) before running setup. Set it empty to skip detection.
+
 </details>
 
 ## Keys
