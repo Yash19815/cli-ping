@@ -263,7 +263,8 @@ test("OpenCode and Pi Coding Agent plugins install valid ESM and uninstall clean
     assert.equal(pi.uninstall(home), true);
     assert.equal(pi.isConfigured(home), false);
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    // The plugins' fire-and-forget hook processes may still have notify.mjs open (Windows), as in opencode.test.mjs.
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
