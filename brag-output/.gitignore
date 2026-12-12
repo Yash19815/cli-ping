@@ -1,0 +1,11 @@
+.voice-venv/
+evidence/
+*.mp4
+*.webm
+*.jpg
+*.png
+composition/.hyperframes/
+composition/node_modules/
+composition/.media/
+composition/.cache/
+composition/assets/audio/audition-*.wav
