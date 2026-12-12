@@ -1,6 +1,8 @@
 // Issue #10: Claude Code ends its turn while background tasks run, then starts
 // a new turn on its own when they finish. One logical task must produce one
-// "Done" with its full duration, and suppression must stay bounded.
+// "Done", with its full duration, and only on affirmative evidence: a Stop that
+// reports nothing in flight (or carries no metadata at all, as older versions).
+// Elapsed time, unchanged task ids and repeated wake-ups prove nothing.
 import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,30 +11,34 @@ import http from "node:http";
 import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
-import { normalizeConfig, notifyEvent, parseCliArgs } from "../src/notify-runtime.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { backgroundPending, normalizeConfig, notifyEvent, parseCliArgs, sessionKey, withSessionLock } from "../src/notify-runtime.mjs";
 
 const CLAUDE = "Claude Code";
 const S = 1000;
-const shell = (id, status = "running") => ({ id, type: "shell", status, description: `cmd ${id}`, command: `run ${id}` });
+const M = 60 * S;
+const RUNTIME = fileURLToPath(new URL("../src/notify-runtime.mjs", import.meta.url));
+const shell = (id, status = "running") => ({ id, type: "shell", status, description: `secret-desc-${id}`, command: `secret-cmd-${id}` });
 
 function harness(t, cfg = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-bg-"));
   fs.mkdirSync(path.join(home, ".cli-ping"));
-  fs.writeFileSync(
-    path.join(home, ".cli-ping", "config.json"),
-    JSON.stringify({ endpoint: "https://n.example/t", privacy: "standard", minSeconds: 0, ...cfg })
-  );
+  const configFile = path.join(home, ".cli-ping", "config.json");
+  let config = { endpoint: "https://n.example/t", privacy: "standard", minSeconds: 0, ...cfg };
+  const save = (extra) => fs.writeFileSync(configFile, JSON.stringify((config = { ...config, ...extra })));
+  save({});
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const sent = [];
-  const releases = [];
   const fetchImpl = async (url, init) => (sent.push({ title: init.headers.Title, body: init.body }), { ok: true, status: 200 });
-  const ev = (event, payload, nowMs, extra = {}) =>
-    notifyEvent({ agent: CLAUDE, event, payload, homeDir: home, fetchImpl, nowMs, scheduleRelease: (r) => releases.push(r), ...extra });
-  const stop = (sid, tasks, nowMs) => ev("Done", { session_id: sid, hook_event_name: "Stop", background_tasks: tasks, session_crons: [] }, nowMs);
+  const ev = (event, payload, nowMs, agent = CLAUDE) => notifyEvent({ agent, event, payload, homeDir: home, fetchImpl, nowMs });
+  const stop = (sid, tasks, nowMs, extra = {}) =>
+    ev("Done", { session_id: sid, hook_event_name: "Stop", background_tasks: tasks, session_crons: [], ...extra }, nowMs);
   const start = (sid, nowMs) => ev("Start", { session_id: sid, hook_event_name: "UserPromptSubmit", prompt: "x" }, nowMs);
-  const release = (sid, token, nowMs, extra = {}) => ev("Done", { session_id: sid }, nowMs, { release: token, ...extra });
+  const end = (sid, nowMs, reason = "other") => ev("End", { session_id: sid, hook_event_name: "SessionEnd", reason }, nowMs);
+  const stateDir = path.join(home, ".cli-ping", "state");
+  const stateFile = (sid, ext) => path.join(stateDir, `${sessionKey("claude", sid)}.${ext}`);
   const bodies = () => sent.map((s) => s.body);
-  return { home, sent, releases, ev, stop, start, release, bodies };
+  return { home, sent, save, ev, stop, start, end, stateDir, stateFile, bodies };
 }
 
 test("#10 single background command: one Done with the full duration (original failure)", async (t) => {
@@ -42,317 +48,478 @@ test("#10 single background command: one Done with the full duration (original f
   assert.equal(paused.sent, false);
   assert.equal(paused.reason, "background_wait");
   await h.start("s", 120 * S); // Claude resumes on its own when the command ends
-  const final = await h.stop("s", [], 180 * S);
-  assert.equal(final.sent, true);
+  assert.equal((await h.stop("s", [], 180 * S)).sent, true);
   assert.deepEqual(h.bodies(), ["Task finished after 3m 0s"]);
+});
+
+for (const minutes of [5, 10, 30, 60]) {
+  test(`#10 a ${minutes}-minute finite build sends only the final Done, with the total duration`, async (t) => {
+    const h = harness(t, { minSeconds: 10 }); // the default filter must apply to the whole task
+    await h.start("s", 0);
+    await h.stop("s", [shell("build")], 1 * S);
+    await h.start("s", minutes * M); // the build ends; Claude wakes
+    await h.stop("s", [], minutes * M + 2 * S);
+    const expected = minutes < 60 ? `Task finished after ${minutes}m 2s` : "Task finished after 1h 0m";
+    assert.deepEqual(h.bodies(), [expected]);
+  });
+}
+
+test("#10 no Done is ever caused by elapsed time: a six-hour wait still ends with one genuine Done", async (t) => {
+  const h = harness(t);
+  await h.start("s", 0);
+  await h.stop("s", [shell("build")], 12 * S);
+  // Nothing else happens for six hours: there is no timer, no sender, no alert.
+  assert.deepEqual(h.bodies(), []);
+  await h.start("s", 6 * 60 * M);
+  await h.stop("s", [], 6 * 60 * M + 30 * S);
+  assert.deepEqual(h.bodies(), ["Task finished after 6h 0m"]);
+});
+
+test("#10 a finite task with unchanged ids after a status prompt is still held, not called persistent", async (t) => {
+  const h = harness(t);
+  await h.start("s", 0);
+  await h.stop("s", [shell("build")], 12 * S);
+  await h.start("s", 60 * S); // the user asks how the build is going
+  assert.equal((await h.stop("s", [shell("build")], 72 * S)).reason, "background_wait");
+  await h.start("s", 61 * S); // a wake-up that did not finish anything
+  assert.equal((await h.stop("s", [shell("build")], 75 * S)).reason, "background_wait");
+  assert.deepEqual(h.bodies(), []);
+  await h.start("s", 20 * M); // the build finishes
+  await h.stop("s", [], 20 * M + 5 * S);
+  assert.deepEqual(h.bodies(), ["Task finished after 20m 5s"]);
 });
 
 test("#10 sequential background commands keep one timer and send once", async (t) => {
   const h = harness(t);
   await h.start("s", 0);
-  assert.equal((await h.stop("s", [shell("a")], 10 * S)).reason, "background_wait");
-  await h.start("s", 20 * S);
-  assert.equal((await h.stop("s", [shell("b")], 30 * S)).reason, "background_wait");
-  await h.start("s", 40 * S);
-  assert.equal((await h.stop("s", [], 50 * S)).sent, true);
-  assert.deepEqual(h.bodies(), ["Task finished after 50s"]);
+  assert.equal((await h.stop("s", [shell("build")], 10 * S)).reason, "background_wait");
+  await h.start("s", 12 * M);
+  assert.equal((await h.stop("s", [shell("test")], 12 * M + 10 * S)).reason, "background_wait");
+  await h.start("s", 40 * M);
+  assert.equal((await h.stop("s", [], 40 * M + 10 * S)).sent, true);
+  assert.deepEqual(h.bodies(), ["Task finished after 40m 10s"]);
 });
 
-test("#10 parallel background commands: waits until the last one is processed", async (t) => {
+test("#10 parallel background commands: held until the last one is processed", async (t) => {
   const h = harness(t);
   await h.start("s", 0);
   await h.stop("s", [shell("a"), shell("b")], 10 * S);
-  await h.start("s", 20 * S); // a finished
-  assert.equal((await h.stop("s", [shell("b")], 25 * S)).reason, "background_wait");
-  await h.start("s", 40 * S); // b finished
-  await h.stop("s", [], 45 * S);
-  assert.deepEqual(h.bodies(), ["Task finished after 45s"]);
+  await h.start("s", 10 * M); // a finished
+  assert.equal((await h.stop("s", [shell("b")], 10 * M + 5 * S)).reason, "background_wait");
+  await h.start("s", 30 * M); // b finished
+  await h.stop("s", [], 30 * M + 5 * S);
+  assert.deepEqual(h.bodies(), ["Task finished after 30m 5s"]);
 });
 
-test("#10 failed, cancelled and finished-but-queued tasks still mean Claude will wake", async (t) => {
+test("#10 finished, failed or cancelled tasks still listed mean a result is awaiting processing", async (t) => {
   const h = harness(t);
   await h.start("s", 0);
-  for (const status of ["failed", "killed", "completed", "something_new"]) {
-    assert.equal((await h.stop("s", [shell("a", status)], 10 * S)).reason, "background_wait", status);
+  for (const [i, status] of ["completed", "failed", "killed", "something_new"].entries()) {
+    assert.equal((await h.stop("s", [shell("a", status)], (10 + i) * S)).reason, "background_wait", status);
   }
   await h.start("s", 20 * S);
   await h.stop("s", [], 30 * S);
   assert.deepEqual(h.bodies(), ["Task finished after 30s"]);
 });
 
-test("#10 each hold schedules one bounded release for that session", async (t) => {
-  const h = harness(t, { backgroundWaitSeconds: 120 });
-  await h.start("s", 0);
-  await h.stop("s", [shell("a")], 10 * S);
-  assert.equal(h.releases.length, 1);
-  const [r] = h.releases;
-  assert.equal(r.agent, CLAUDE);
-  assert.equal(r.sessionId, "s");
-  assert.equal(r.delayMs, 120 * S);
-  assert.match(r.token, /^[0-9a-f]{16,}$/);
-  assert.equal(r.home, h.home);
-});
-
-test("#10 persistent dev server, user away: released once after the wait limit, then ignored", async (t) => {
+test("#10 a one-shot scheduled wakeup holds; a recurring cron does not", async (t) => {
   const h = harness(t);
   await h.start("s", 0);
-  await h.stop("s", [shell("dev")], 10 * S);
-  assert.deepEqual(h.bodies(), []);
-  const out = await h.release("s", h.releases[0].token, 310 * S);
-  assert.equal(out.sent, true);
-  assert.deepEqual(h.bodies(), ["Task finished after 10s"], "duration ends when Claude stopped, not at release time");
-  // The dev server is still running in the next task, but no longer holds it.
-  await h.start("s", 400 * S);
-  assert.equal((await h.stop("s", [shell("dev")], 460 * S)).sent, true);
-  assert.deepEqual(h.bodies(), ["Task finished after 10s", "Task finished after 1m 0s"]);
-  // A repeated release of the finished hold does nothing.
-  assert.equal((await h.release("s", h.releases[0].token, 500 * S)).reason, "release_superseded");
+  const once = { id: "c1", schedule: "5 10 13 12 *", recurring: false, prompt: "check the build" };
+  assert.equal((await h.stop("s", [], 10 * S, { session_crons: [once] })).reason, "background_wait");
+  await h.start("s", 5 * M); // the wakeup fires
+  const recurring = { id: "c2", schedule: "0 9 * * 1-5", recurring: true, prompt: "daily" };
+  assert.equal((await h.stop("s", [], 5 * M + 10 * S, { session_crons: [recurring] })).sent, true);
+  assert.deepEqual(h.bodies(), ["Task finished after 5m 10s"]);
 });
 
-test("#10 persistent dev server, user types a new prompt: unchanged tasks are not waited on", async (t) => {
+test("#10 a persistent server is never declared finished: no Done while it runs, one when it stops", async (t) => {
   const h = harness(t);
   await h.start("s", 0);
-  await h.stop("s", [shell("dev")], 10 * S);
-  await h.start("s", 20 * S); // the user, not a finished task, started this turn
-  const out = await h.stop("s", [shell("dev")], 50 * S);
-  assert.equal(out.sent, true);
-  assert.deepEqual(h.bodies(), ["Task finished after 30s"]);
-  assert.equal((await h.release("s", h.releases[0].token, 400 * S)).reason, "release_superseded");
-  assert.equal(h.sent.length, 1);
+  await h.stop("s", [shell("dev")], 20 * S); // `npm run dev` in the background
+  await h.start("s", 2 * 60 * M); // the user returns with new work
+  assert.equal((await h.stop("s", [shell("dev")], 2 * 60 * M + 30 * S)).reason, "background_wait");
+  assert.deepEqual(h.bodies(), [], "metadata cannot tell a server from a long build, so no completion is claimed");
+  await h.start("s", 3 * 60 * M); // "stop the dev server"
+  await h.stop("s", [], 3 * 60 * M + 5 * S);
+  assert.deepEqual(h.bodies(), ["Task finished after 3h 0m"]);
 });
 
-test("#10 a release that arrives after Claude resumed is ignored", async (t) => {
+test("#10 waitForBackgroundTasks: false restores the v2.0.0 Done on every Stop", async (t) => {
+  const h = harness(t, { waitForBackgroundTasks: false });
+  await h.start("s", 0);
+  assert.equal((await h.stop("s", [shell("dev")], 20 * S)).sent, true);
+  await h.start("s", 60 * S);
+  assert.equal((await h.stop("s", [shell("dev")], 90 * S)).sent, true);
+  assert.deepEqual(h.bodies(), ["Task finished after 20s", "Task finished after 30s"]);
+});
+
+test("#10 turning waitForBackgroundTasks off during a hold closes it at the next Stop", async (t) => {
   const h = harness(t);
   await h.start("s", 0);
-  await h.stop("s", [shell("a")], 10 * S);
-  await h.start("s", 20 * S);
-  assert.equal((await h.release("s", h.releases[0].token, 21 * S)).reason, "release_superseded");
-  assert.equal((await h.release("s", "0123456789abcdef", 21 * S)).reason, "release_superseded");
-  await h.stop("s", [], 30 * S);
-  assert.deepEqual(h.bodies(), ["Task finished after 30s"]);
-});
-
-test("#10 a lost release does not inflate the next task: a late prompt starts fresh", async (t) => {
-  const h = harness(t, { backgroundWaitSeconds: 60 });
-  await h.start("s", 0);
-  await h.stop("s", [shell("a")], 10 * S);
-  await h.start("s", 500 * S); // far past the wait limit
-  await h.stop("s", [], 560 * S);
-  assert.deepEqual(h.bodies(), ["Task finished after 1m 0s"]);
+  await h.stop("s", [shell("dev")], 20 * S);
+  h.save({ waitForBackgroundTasks: false });
+  await h.start("s", 60 * S);
+  await h.stop("s", [shell("dev")], 90 * S);
+  assert.deepEqual(h.bodies(), ["Task finished after 1m 30s"]);
+  assert.equal(fs.existsSync(h.stateFile("s", "hold")), false);
 });
 
 test("#10 concurrent sessions are isolated", async (t) => {
   const h = harness(t);
-  await h.start("a", 0);
-  await h.start("b", 0);
-  await h.stop("a", [shell("x")], 10 * S);
-  assert.equal((await h.stop("b", [], 20 * S)).sent, true, "session b finishes normally");
-  await h.start("a", 30 * S);
-  await h.stop("a", [], 40 * S);
-  assert.deepEqual(h.bodies(), ["Task finished after 20s", "Task finished after 40s"]);
-  assert.equal((await h.release("b", h.releases[0].token, 400 * S)).reason, "release_superseded", "a token never releases another session");
+  await h.start("A", 0);
+  await h.start("B", 5 * S);
+  await h.stop("A", [shell("same-id")], 10 * S);
+  await h.stop("B", [], 20 * S); // B has no background work
+  await h.end("B", 25 * S);
+  await h.start("A", 60 * S);
+  await h.stop("A", [], 70 * S);
+  assert.deepEqual(h.bodies(), ["Task finished after 15s", "Task finished after 1m 10s"]);
 });
 
-test("#10 missing, malformed and unknown metadata", async (t) => {
+test("#10 SessionEnd discards a held task: nothing is sent, and the next task starts fresh", async (t) => {
   const h = harness(t);
-  const cases = [
-    [{}, true, "no background_tasks field (older Claude Code)"],
-    [{ background_tasks: "busy" }, true, "not an array"],
-    [{ background_tasks: [null, 5, "x", {}, { id: "" }, { id: 7 }] }, true, "no well-formed entry"],
-    [{ background_tasks: [{ id: "z", type: "brand-new-kind" }] }, false, "unknown task type still counts"],
-  ];
-  for (const [i, [extra, sends, label]] of cases.entries()) {
-    const sid = `m${i}`;
-    await h.start(sid, 0);
-    const out = await h.ev("Done", { session_id: sid, ...extra }, 10 * S);
-    assert.equal(out.sent, sends, label);
-  }
-  // No session id: state could be shared, so keep the v2.0.0 behaviour.
-  await h.ev("Start", {}, 0);
-  assert.equal((await h.ev("Done", { background_tasks: [shell("a")] }, 10 * S)).sent, true);
-  // Absurdly large arrays are bounded and still handled.
-  await h.start("big", 0);
-  const many = Array.from({ length: 5000 }, (_, i) => shell(`t${i}`));
-  assert.equal((await h.stop("big", many, 10 * S)).reason, "background_wait");
+  await h.start("s", 0);
+  await h.stop("s", [shell("build")], 12 * S);
+  const ended = await h.end("s", 30 * S);
+  assert.equal(ended.sent, false);
+  assert.equal(ended.reason, "session_ended");
+  assert.equal(fs.existsSync(h.stateFile("s", "hold")), false);
+  assert.equal(fs.existsSync(h.stateFile("s", "timer")), false);
+  await h.start("s", 60 * S); // `claude --resume` of the same session
+  await h.stop("s", [], 72 * S);
+  assert.deepEqual(h.bodies(), ["Task finished after 12s"]);
 });
 
-test("#10 only Claude Code payloads are held", async (t) => {
+test("#10 SessionEnd while idle or without state is harmless", async (t) => {
   const h = harness(t);
-  const other = (event, payload, nowMs) => h.ev(event, payload, nowMs, { agent: "Qoder CLI" });
-  await other("Start", { session_id: "q" }, 0);
-  assert.equal((await other("Done", { session_id: "q", background_tasks: [shell("a")] }, 10 * S)).sent, true);
+  assert.equal((await h.end("never-seen", 0)).reason, "session_ended");
+  await h.start("s", 0);
+  await h.stop("s", [], 30 * S);
+  assert.equal((await h.end("s", 31 * S, "prompt_input_exit")).reason, "session_ended");
+  assert.deepEqual(h.bodies(), ["Task finished after 30s"]);
 });
 
 test("#10 duplicate and out-of-order events", async (t) => {
   const h = harness(t);
-  await h.start("s", 0);
-  await h.stop("s", [shell("a")], 10 * S);
-  await h.stop("s", [shell("a")], 10 * S); // duplicate Stop
-  await h.start("s", 20 * S);
-  await h.start("s", 20 * S); // duplicate resume
-  await h.stop("s", [], 30 * S);
-  assert.equal((await h.stop("s", [], 30 * S)).reason, "duplicate");
-  for (const r of h.releases) assert.equal((await h.release("s", r.token, 400 * S)).reason, "release_superseded");
-  assert.deepEqual(h.bodies(), ["Task finished after 30s"]);
-  // Release for a session without state.
-  assert.equal((await h.release("nobody", "deadbeefdeadbeef", 0)).reason, "release_superseded");
-});
-
-test("#10 permission requests during background execution are delivered", async (t) => {
-  const h = harness(t);
-  await h.start("s", 0);
-  await h.stop("s", [shell("a")], 10 * S);
-  await h.start("s", 20 * S);
-  const perm = await h.ev("Input", { session_id: "s", notification_type: "permission_prompt", message: "Allow Bash?" }, 25 * S);
-  assert.equal(perm.sent, true);
-  await h.stop("s", [], 40 * S);
-  assert.equal(h.sent.length, 2);
-  assert.equal(h.bodies()[1], "Task finished after 40s");
-});
-
-test("#10 StopFailure during a background wait is delivered and ends the task", async (t) => {
-  const h = harness(t);
-  await h.start("s", 0);
-  await h.stop("s", [shell("a")], 10 * S);
-  await h.start("s", 20 * S);
-  const err = await h.ev("Error", { session_id: "s", hook_event_name: "StopFailure", error: "rate_limit" }, 40 * S);
-  assert.equal(err.sent, true);
-  assert.match(h.bodies()[0], /error/i);
-  assert.match(h.bodies()[0], /40s/);
-  assert.equal((await h.release("s", h.releases[0].token, 400 * S)).reason, "release_superseded");
-  assert.equal(h.sent.length, 1);
-});
-
-test("#10 tasks without background work finish immediately", async (t) => {
-  const h = harness(t);
-  await h.start("s", 0);
-  assert.equal((await h.stop("s", [], 12 * S)).sent, true);
-  assert.equal(h.releases.length, 0);
-  assert.deepEqual(h.bodies(), ["Task finished after 12s"]);
-});
-
-test("#10 filters still apply to the logical task", async (t) => {
-  // minSeconds uses the full duration, not the short tail after the last wake-up.
-  const min = harness(t, { minSeconds: 30 });
-  await min.start("s", 0);
-  await min.stop("s", [shell("a")], 20 * S);
-  await min.start("s", 50 * S);
-  assert.equal((await min.stop("s", [], 55 * S)).sent, true);
-  // A short logical task is still filtered.
-  await min.start("t", 0);
-  assert.equal((await min.stop("t", [], 5 * S)).reason, "below_min_duration");
-
-  // Quiet hours apply to a release as to any Done.
-  const quiet = harness(t, { quietHours: { enabled: true, start: "00:00", end: "23:59" } });
-  await quiet.start("s", 0);
-  await quiet.stop("s", [shell("dev")], 10 * S);
-  assert.equal((await quiet.release("s", quiet.releases[0].token, 400 * S, { now: new Date(2026, 0, 1, 12) })).reason, "quiet_hours");
-
-  // Done disabled for Claude: nothing is held or scheduled.
-  const off = harness(t, { perAgent: { claude: { events: { done: false } } } });
-  await off.start("s", 0);
-  assert.equal((await off.stop("s", [shell("a")], 10 * S)).reason, "event_disabled");
-  assert.equal(off.releases.length, 0);
-});
-
-test("#10 backgroundWaitSeconds: 0 restores the v2.0.0 behaviour", async (t) => {
-  const h = harness(t, { backgroundWaitSeconds: 0 });
-  await h.start("s", 0);
-  assert.equal((await h.stop("s", [shell("a")], 60 * S)).sent, true);
-  assert.equal(h.releases.length, 0);
-});
-
-test("#10 backgroundWaitSeconds is validated", () => {
-  assert.equal(normalizeConfig({ endpoint: "https://n/t" }).config.backgroundWaitSeconds, 300);
-  assert.equal(normalizeConfig({ endpoint: "https://n/t", backgroundWaitSeconds: 0 }).config.backgroundWaitSeconds, 0);
-  for (const bad of [-1, 3601, 1.5, "60", null]) {
-    const { config, errors } = normalizeConfig({ endpoint: "https://n/t", backgroundWaitSeconds: bad });
-    assert.equal(config.backgroundWaitSeconds, 300);
-    assert.ok(errors.some((e) => e.startsWith("backgroundWaitSeconds")), String(bad));
-  }
-});
-
-test("#10 corrupted hold and persistent-task state never breaks delivery", async (t) => {
-  const h = harness(t);
-  const state = path.join(h.home, ".cli-ping", "state");
-  await h.start("s", 0);
-  await h.stop("s", [shell("a")], 10 * S);
-  const hold = fs.readdirSync(state).find((f) => f.endsWith(".hold"));
-  fs.writeFileSync(path.join(state, hold), "{not json");
-  fs.writeFileSync(path.join(state, hold.replace(/\.hold$/, ".bg")), JSON.stringify({ ids: "nope" }));
-  await h.start("s", 20 * S); // unreadable hold: treated as absent, fresh timer
-  assert.equal((await h.stop("s", [], 30 * S)).sent, true);
-  assert.equal((await h.release("s", h.releases[0].token, 400 * S)).reason, "release_superseded");
-  // A hold whose start is missing still holds and later finishes without a duration.
-  fs.writeFileSync(path.join(state, hold), JSON.stringify({ start: null, at: 40 * S, ids: ["b"], token: "", resumed: true }));
+  // A Stop with no prior Start and nothing in flight: legacy behaviour, no duration.
+  assert.equal((await h.stop("s", [], 1 * S)).sent, true);
+  await h.start("s", 10 * S);
+  await h.start("s", 11 * S); // repeated Start: the later one wins, as in v2.0.0
+  await h.stop("s", [shell("a")], 20 * S);
+  assert.equal((await h.stop("s", [shell("a")], 20 * S)).reason, "background_wait", "repeated held Stop");
+  await h.start("s", 40 * S);
   assert.equal((await h.stop("s", [], 50 * S)).sent, true);
-  assert.equal(h.bodies().at(-1), "Task finished");
+  assert.equal((await h.stop("s", [], 51 * S)).reason, "duplicate", "repeated final Stop");
+  assert.deepEqual(h.bodies(), ["Task finished", "Task finished after 39s"]);
 });
 
-test("#10 a v2.0.0 config file and installed hook command work unchanged", async (t) => {
-  // v2.0.0 configs have no backgroundWaitSeconds: the default applies and nothing errors.
-  const h = harness(t, { version: 2, dedupSeconds: 10 });
-  const { errors } = normalizeConfig(JSON.parse(fs.readFileSync(path.join(h.home, ".cli-ping", "config.json"), "utf8")));
+test("#10 a Stop with work in flight but no prior Start still holds, without a start", async (t) => {
+  const h = harness(t);
+  await h.stop("s", [shell("a")], 10 * S);
+  await h.start("s", 20 * S);
+  await h.stop("s", [], 30 * S);
+  assert.deepEqual(h.bodies(), ["Task finished"]);
+});
+
+test("#10 permission and question alerts are delivered during a wait without ending it", async (t) => {
+  const h = harness(t);
+  await h.start("s", 0);
+  await h.stop("s", [shell("a")], 10 * S);
+  await h.start("s", 30 * S);
+  for (const type of ["permission_prompt", "elicitation_dialog"]) {
+    const r = await h.ev("Input", { session_id: "s", notification_type: type, message: "Claude needs your permission to use Bash" }, 40 * S);
+    assert.equal(r.sent, true, type);
+  }
+  assert.ok(fs.existsSync(h.stateFile("s", "hold")), "an attention alert does not end the held task");
+  await h.stop("s", [], 60 * S);
+  assert.equal(h.bodies().at(-1), "Task finished after 1m 0s");
+  assert.equal(h.sent.length, 3);
+});
+
+test("#10 StopFailure during a wait reports the error with the original duration and ends the task", async (t) => {
+  const h = harness(t);
+  await h.start("s", 0);
+  await h.stop("s", [shell("a")], 10 * S);
+  await h.start("s", 30 * S);
+  const r = await h.ev("Error", { session_id: "s", hook_event_name: "StopFailure", error: "rate_limit" }, 72 * S);
+  assert.equal(r.sent, true);
+  assert.match(h.bodies()[0], /1m 12s/);
+  assert.equal(fs.existsSync(h.stateFile("s", "hold")), false);
+});
+
+for (const [name, fields] of [
+  ["absent", { background_tasks: undefined, session_crons: undefined }],
+  ["null", { background_tasks: null }],
+  ["non-array", { background_tasks: "unavailable" }],
+]) {
+  test(`#10 ${name} metadata after a hold follows the legacy path once, with the original start`, async (t) => {
+    const h = harness(t);
+    await h.start("s", 0);
+    await h.stop("s", [shell("a")], 12 * S);
+    await h.start("s", 90 * S);
+    assert.equal((await h.stop("s", undefined, 102 * S, fields)).sent, true);
+    assert.equal(fs.existsSync(h.stateFile("s", "hold")), false, "no leftover hold");
+    assert.equal((await h.stop("s", [], 103 * S)).reason, "duplicate");
+    assert.deepEqual(h.bodies(), ["Task finished after 1m 42s"]);
+  });
+}
+
+test("#10 older Claude Code without metadata keeps the v2.0.0 behaviour", async (t) => {
+  const h = harness(t);
+  await h.start("s", 0);
+  assert.equal((await h.ev("Done", { session_id: "s", hook_event_name: "Stop" }, 12 * S)).sent, true);
+  assert.deepEqual(h.bodies(), ["Task finished after 12s"]);
+  assert.equal(fs.existsSync(h.stateFile("s", "hold")), false);
+});
+
+test("#10 malformed entries still mean work is in flight; huge lists stay bounded", async (t) => {
+  const h = harness(t);
+  await h.start("s", 0);
+  assert.equal((await h.stop("s", [null, 7, "x", {}], 10 * S)).reason, "background_wait");
+  const many = Array.from({ length: 5000 }, (_, i) => shell(`t${i}`));
+  assert.equal((await h.stop("s", many, 20 * S)).reason, "background_wait");
+  assert.ok(fs.statSync(h.stateFile("s", "hold")).size < 200, "the hold stores no task details");
+  assert.deepEqual([backgroundPending({}), backgroundPending({ background_tasks: [] }), backgroundPending({ background_tasks: [{}] })], [null, false, true]);
+  assert.equal(backgroundPending({ background_tasks: [], session_crons: "x" }), false);
+});
+
+test("#10 corrupted hold state never breaks delivery", async (t) => {
+  const h = harness(t);
+  await h.start("s", 0);
+  await h.stop("s", [shell("a")], 10 * S);
+  fs.writeFileSync(h.stateFile("s", "hold"), "{not json");
+  await h.start("s", 20 * S);
+  assert.equal((await h.stop("s", [], 30 * S)).sent, true); // unreadable hold: treated as absent
+  await h.start("s", 40 * S);
+  await h.stop("s", [shell("b")], 50 * S);
+  fs.writeFileSync(h.stateFile("s", "hold"), JSON.stringify({ start: "nope", at: 1 }));
+  assert.equal((await h.stop("s", [], 60 * S)).sent, true);
+  assert.deepEqual(h.bodies(), ["Task finished after 10s", "Task finished"]);
+});
+
+test("#10 filters apply to the logical task: minSeconds, quiet hours, Done disabled", async (t) => {
+  const h = harness(t, { minSeconds: 10 });
+  await h.start("s", 0);
+  await h.stop("s", [shell("a")], 2 * S);
+  await h.start("s", 4 * S);
+  assert.equal((await h.stop("s", [], 6 * S)).reason, "below_min_duration");
+
+  const q = harness(t, { quietHours: { enabled: true, start: "00:00", end: "23:59" } });
+  await q.start("s", 0);
+  await q.stop("s", [shell("a")], 10 * S);
+  assert.equal((await q.stop("s", [], 20 * S)).reason, "quiet_hours");
+  assert.equal(fs.existsSync(q.stateFile("s", "hold")), false);
+
+  const d = harness(t, { events: { done: false, input: true, error: true } });
+  await d.start("s", 0);
+  await d.stop("s", [shell("a")], 10 * S);
+  assert.equal((await d.stop("s", [], 20 * S)).reason, "event_disabled");
+  assert.equal(h.sent.length + q.sent.length + d.sent.length, 0);
+});
+
+test("#10 other agents and session-less payloads are unaffected", async (t) => {
+  const h = harness(t);
+  await h.ev("Start", { session_id: "s" }, 0, "OpenAI Codex");
+  assert.equal((await h.ev("Done", { session_id: "s", background_tasks: [shell("a")] }, 10 * S, "OpenAI Codex")).sent, true);
+  await h.ev("Start", {}, 0);
+  assert.equal((await h.ev("Done", { background_tasks: [shell("a")] }, 10 * S)).sent, true);
+  assert.equal(h.sent.length, 2);
+});
+
+test("#10 no command, description or prompt text enters state or alerts", async (t) => {
+  const h = harness(t);
+  await h.start("s", 0);
+  await h.stop("s", [shell("a")], 10 * S);
+  const state = fs.readdirSync(h.stateDir).map((f) => fs.readFileSync(path.join(h.stateDir, f), "utf8")).join("\n");
+  assert.doesNotMatch(state, /secret-/);
+  await h.stop("s", [], 20 * S);
+  assert.doesNotMatch(h.bodies().join("\n"), /secret-/);
+});
+
+test("#10 a v2.0.0 config, a leftover backgroundWaitSeconds key and the v2.0.0 hook command work unchanged", async (t) => {
+  const h = harness(t, { version: 2, dedupSeconds: 10, backgroundWaitSeconds: 300 });
+  const { config, errors } = normalizeConfig(JSON.parse(fs.readFileSync(path.join(h.home, ".cli-ping", "config.json"), "utf8")));
   assert.deepEqual(errors, []);
-  // v2.0.0 hooks pass `--agent "Claude Code" --event Done` with the payload on stdin.
-  const a = parseCliArgs(["--agent", CLAUDE, "--event", "Done"]);
-  assert.equal(a.releaseToken, "");
+  assert.equal(config.waitForBackgroundTasks, true); // the leftover key is inert: see the source check below
+  assert.equal(normalizeConfig({ endpoint: "https://n.example/t", waitForBackgroundTasks: "yes" }).errors.length, 1);
+  const a = parseCliArgs(["--agent", CLAUDE, "--event", "Done", "--release-token", "x", "--release-after", "5"]);
+  assert.equal(a.event, "Done");
+  assert.equal("releaseToken" in a, false, "there is no deferred sender to address");
   await h.start("s", 0);
   assert.equal((await h.stop("s", [shell("a")], 10 * S)).reason, "background_wait");
 });
 
-test("#10 long session ids stay isolated and bounded", async (t) => {
-  const h = harness(t);
-  const long = "x".repeat(5000);
-  await h.start(long, 0);
-  await h.stop(long, [shell("a")], 10 * S);
-  assert.equal(h.releases[0].sessionId.length, 256, "the session id handed to the sender is capped");
-  await h.stop(long, [], 20 * S);
-  assert.equal(h.sent.length, 1);
+// ---------------------------------------------------------------------------
+// Atomic transitions across hook processes
+// ---------------------------------------------------------------------------
+
+test("#10 session lock: a waiting transition runs only after the holder releases", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-lock-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lock = path.join(dir, "k.lock");
+  fs.writeFileSync(lock, "other-process");
+  const order = [];
+  let waits = 0;
+  const result = withSessionLock(lock, () => (order.push("ran"), 42), {
+    pause: () => {
+      order.push("wait");
+      if (++waits === 3) fs.rmSync(lock); // the other process finishes
+    },
+  });
+  assert.equal(result, 42);
+  assert.deepEqual(order, ["wait", "wait", "wait", "ran"]);
+  assert.equal(fs.existsSync(lock), false, "released after use");
 });
 
-test("#10 end to end: the hook CLI holds the Stop and its detached sender releases it once", async (t) => {
+test("#10 session lock: a stale lock is taken over, a stuck one never blocks the agent", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-lock-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lock = path.join(dir, "k.lock");
+  fs.writeFileSync(lock, "crashed");
+  const old = new Date(Date.now() - 60 * S);
+  fs.utimesSync(lock, old, old);
+  assert.equal(withSessionLock(lock, () => "took over", { pause: () => assert.fail("must not wait") }), "took over");
+
+  fs.writeFileSync(lock, "stuck");
+  let clock = Date.now();
+  const r = withSessionLock(lock, () => "ran anyway", { waitMs: 100, now: () => clock, pause: () => (clock += 50) });
+  assert.equal(r, "ran anyway");
+  assert.ok(fs.existsSync(lock), "someone else's lock is left alone");
+
+  assert.equal(withSessionLock(path.join(dir, "missing", "k.lock"), () => "no state dir"), "no state dir");
+  assert.throws(() => withSessionLock(path.join(dir, "e.lock"), () => { throw new Error("boom"); }), /boom/);
+  assert.equal(fs.existsSync(path.join(dir, "e.lock")), false, "released after an exception");
+});
+
+// Hook processes as Claude Code runs them: real `node notify-runtime.mjs` children.
+function sink(t) {
   const received = [];
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => (received.push(body), res.end("{}")));
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-bg-e2e-"));
-  t.after(() => (server.close(), fs.rmSync(home, { recursive: true, force: true })));
-  fs.mkdirSync(path.join(home, ".cli-ping"));
-  fs.writeFileSync(
-    path.join(home, ".cli-ping", "config.json"),
-    JSON.stringify({ endpoint: `http://127.0.0.1:${server.address().port}/t`, minSeconds: 0, privacy: "standard", backgroundWaitSeconds: 1 })
-  );
-  const hook = (event, payload) =>
-    new Promise((resolve) => {
-      const child = spawn(process.execPath, [path.resolve("src/notify-runtime.mjs"), "--agent", CLAUDE, "--event", event], {
-        env: { ...process.env, ...homeEnv(home), CLI_PING_DEBUG: "1" },
-      });
-      let err = "";
-      child.stderr.on("data", (d) => (err += d));
-      child.on("close", (status) => resolve({ status, reason: err.trim() }));
-      child.stdin.end(JSON.stringify(payload));
+  t.after(() => server.close());
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ received, port: server.address().port })));
+}
+
+function hookProcess(home, event, payload, extraArgs = []) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [...extraArgs, RUNTIME, "--agent", CLAUDE, "--event", event], {
+      env: { ...homeEnv(home), CLI_PING_HOME: home, CLI_PING_DEBUG: "1" },
+      stdio: ["pipe", "ignore", "pipe"],
+      windowsHide: true,
     });
-  assert.deepEqual(await hook("Start", { session_id: "e2e" }), { status: 0, reason: "cli-ping: timer_started" });
-  const stopped = await hook("Done", { session_id: "e2e", background_tasks: [shell("dev")] });
-  assert.deepEqual(stopped, { status: 0, reason: "cli-ping: background_wait" });
-  assert.equal(received.length, 0, "nothing is sent while held");
-  const deadline = Date.now() + 15_000;
-  while (received.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-  assert.equal(received.length, 1, "the detached sender released the hold");
+    let err = "";
+    child.stderr.on("data", (d) => (err += d));
+    child.on("close", (status) => resolve({ status, reason: err.trim(), child }));
+    child.stdin.end(JSON.stringify(payload));
+  });
+}
+
+function processHome(t, port) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-bgp-"));
+  fs.mkdirSync(path.join(home, ".cli-ping"));
+  fs.writeFileSync(path.join(home, ".cli-ping", "config.json"), JSON.stringify({ endpoint: `http://127.0.0.1:${port}/t`, privacy: "standard", minSeconds: 0 }));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+test("#10 end to end through real hook processes: held, resumed, one Done", async (t) => {
+  const { received, port } = await sink(t);
+  const home = processHome(t, port);
+  const stop = (tasks) => hookProcess(home, "Done", { session_id: "e2e", hook_event_name: "Stop", background_tasks: tasks, session_crons: [] });
+  assert.deepEqual((await hookProcess(home, "Start", { session_id: "e2e" })).reason, "cli-ping: timer_started");
+  assert.equal((await stop([shell("build")])).reason, "cli-ping: background_wait");
+  assert.equal((await hookProcess(home, "Start", { session_id: "e2e" })).reason, "cli-ping: timer_started");
+  assert.equal((await stop([])).reason, "cli-ping: sent");
+  assert.equal(received.length, 1);
   assert.match(received[0], /^Task finished after \d+s$/);
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(received.length, 1, "released exactly once");
+  const left = fs.readdirSync(path.join(home, ".cli-ping", "state")).filter((f) => /\.(hold|lock|timer)$/.test(f));
+  assert.deepEqual(left, [], "no hold, lock or running timer is left behind");
 });
 
-test("#10 release arguments are parsed and bounded", () => {
-  const a = parseCliArgs(["--agent", CLAUDE, "--event", "done", "--session", "s", "--release-token", "abc123", "--release-after", "5000"]);
-  assert.equal(a.releaseToken, "abc123");
-  assert.equal(a.releaseAfterMs, 5000);
-  assert.equal(parseCliArgs(["--release-after", "nope"]).releaseAfterMs, 0);
-  assert.equal(parseCliArgs(["--release-after", "999999999"]).releaseAfterMs, 3600 * S);
-  assert.equal(parseCliArgs([]).releaseToken, "");
+test("#10 two concurrent final Stop processes deliver exactly one Done", async (t) => {
+  const { received, port } = await sink(t);
+  const home = processHome(t, port);
+  await hookProcess(home, "Start", { session_id: "dup" });
+  await hookProcess(home, "Done", { session_id: "dup", background_tasks: [shell("a")], session_crons: [] });
+  const final = { session_id: "dup", background_tasks: [], session_crons: [] };
+  const results = await Promise.all([hookProcess(home, "Done", final), hookProcess(home, "Done", final)]);
+  assert.deepEqual(results.map((r) => r.status), [0, 0]);
+  assert.equal(received.length, 1, JSON.stringify(results.map((r) => r.reason)));
+});
+
+// Completion/resume race: the closing Stop is paused after it has read the hold
+// (a barrier inside its transition); a Start from another process must not
+// interleave, or the closing Stop would delete the new turn's timer.
+const RACE_WORKER = `
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
+const [runtime, home, holdFile, barrier, go, out, now] = process.argv.slice(2);
+const read = fs.readFileSync;
+let paused = false;
+fs.readFileSync = function (file, ...rest) {
+  const v = read.call(this, file, ...rest);
+  if (String(file) === holdFile && !paused) {
+    paused = true;
+    fs.writeFileSync(barrier, "read");
+    const limit = Date.now() + 15000;
+    while (!fs.existsSync(go) && Date.now() < limit) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
+  return v;
+};
+const { notifyEvent } = await import(pathToFileURL(runtime));
+const bodies = [];
+const result = await notifyEvent({ agent: "Claude Code", event: "Done", homeDir: home, nowMs: Number(now),
+  payload: { session_id: "race", background_tasks: [], session_crons: [] },
+  fetchImpl: async (u, init) => (bodies.push(init.body), { ok: true, status: 200 }) });
+fs.writeFileSync(out, JSON.stringify({ result, bodies }));
+`;
+
+test("#10 a completion and a new turn from separate processes are serialised (no lost timer)", async (t) => {
+  const h = harness(t);
+  const t0 = Date.now() - 60 * S;
+  await h.start("race", t0);
+  await h.stop("race", [shell("a")], t0 + 12 * S);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-race-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const [worker, barrier, go, out] = ["worker.mjs", "barrier", "go", "out.json"].map((f) => path.join(dir, f));
+  fs.writeFileSync(worker, RACE_WORKER);
+  const closing = new Promise((resolve) => {
+    const c = spawn(process.execPath, [worker, RUNTIME, h.home, h.stateFile("race", "hold"), barrier, go, out, String(t0 + 30 * S)], { stdio: "ignore", windowsHide: true });
+    c.on("close", resolve);
+  });
+  for (let i = 0; i < 1500 && !fs.existsSync(barrier); i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(fs.existsSync(barrier), "the closing Stop reached its barrier");
+
+  // A new prompt arrives from another hook process while the Stop is mid-transition.
+  let startDone = false;
+  const starting = hookProcess(h.home, "Start", { session_id: "race" }).then((r) => ((startDone = true), r));
+  for (let i = 0; i < 100 && !startDone; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(startDone, false, "the Start waits for the session lock");
+  fs.writeFileSync(go, "go");
+  assert.equal(await closing, 0);
+  assert.equal((await starting).status, 0);
+
+  const { result, bodies } = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(result.sent, true);
+  assert.deepEqual(bodies, ["Task finished after 30s"], "the original start is kept");
+  assert.ok(fs.existsSync(h.stateFile("race", "timer")), "the new turn's timer survived");
+  assert.equal(fs.existsSync(h.stateFile("race", "hold")), false);
+});
+
+test("#10 the Claude adapter registers SessionEnd, and not Interrupt (older versions warn on unknown events)", async () => {
+  const { EVENTS } = await import("../src/adapters/claude.mjs");
+  assert.deepEqual(EVENTS.SessionEnd, { event: "End", timeout: 5 });
+  assert.equal(EVENTS.Interrupt, undefined);
+  assert.deepEqual(Object.keys(EVENTS), ["UserPromptSubmit", "Stop", "StopFailure", "Notification", "SessionEnd"]);
+});
+
+test("#10 the runtime still imports only node: modules", () => {
+  const src = fs.readFileSync(RUNTIME, "utf8");
+  for (const m of src.matchAll(/^import .* from "([^"]+)";$/gm)) assert.match(m[1], /^node:/);
+  assert.doesNotMatch(src, /release-token|spawnRelease|backgroundWaitSeconds/, "no deferred sender remains");
+  assert.ok(pathToFileURL(RUNTIME));
 });

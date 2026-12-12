@@ -19,7 +19,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const CONFIG_VERSION = 2;
-export const EVENT_KINDS = ["start", "done", "input", "error"];
+// "end" (session over) only clears the session's state; it never notifies.
+export const EVENT_KINDS = ["start", "done", "input", "error", "end"];
 export const PRIVACY_MODES = ["minimal", "standard", "detailed"];
 export const PRIORITIES = ["min", "low", "default", "high", "urgent"];
 
@@ -28,8 +29,9 @@ const MAX_STATE_FILES = 500;
 const MAX_DETAIL_LEN = 240;
 const MAX_AGENT_LEN = 64;
 const MAX_HISTORY = 1000;
-const MAX_TASK_IDS = 64;
-const MAX_RELEASE_DELAY_MS = 3600 * 1000;
+// A state transition takes milliseconds; a lock this old belongs to a crashed hook.
+const LOCK_STALE_MS = 10 * 1000;
+const LOCK_WAIT_MS = 5 * 1000;
 
 export const DEFAULTS = Object.freeze({
   privacy: "minimal",
@@ -39,7 +41,7 @@ export const DEFAULTS = Object.freeze({
   dedupSeconds: 10,
   timeoutMs: 5000,
   retries: 1,
-  backgroundWaitSeconds: 300,
+  waitForBackgroundTasks: true,
   titleTemplate: "{agent}",
   events: { done: true, input: true, error: true },
   priorities: { done: "default", input: "high", error: "high" },
@@ -156,7 +158,7 @@ export function normalizeConfig(raw) {
   c.dedupSeconds = pick(errors, "dedupSeconds", raw.dedupSeconds, (v) => isInt(v, 0, 3600), DEFAULTS.dedupSeconds);
   c.timeoutMs = pick(errors, "timeoutMs", raw.timeoutMs, (v) => isInt(v, 500, 15000), DEFAULTS.timeoutMs);
   c.retries = pick(errors, "retries", raw.retries, (v) => isInt(v, 0, 2), DEFAULTS.retries);
-  c.backgroundWaitSeconds = pick(errors, "backgroundWaitSeconds", raw.backgroundWaitSeconds, (v) => isInt(v, 0, 3600), DEFAULTS.backgroundWaitSeconds);
+  c.waitForBackgroundTasks = pick(errors, "waitForBackgroundTasks", raw.waitForBackgroundTasks, isBool, DEFAULTS.waitForBackgroundTasks);
   c.titleTemplate = pick(
     errors,
     "titleTemplate",
@@ -390,7 +392,7 @@ export function pruneState(stateDir, nowMs) {
   }
   files.sort((a, b) => a.mtime - b.mtime);
   // Running turns and in-flight sends are removed only once stale, never to cap the count.
-  const active = (f) => f.full.endsWith(".timer") || f.full.endsWith(".inflight") || f.full.endsWith(".hold");
+  const active = (f) => /\.(timer|inflight|hold|lock)$/.test(f.full);
   let removed = 0;
   files.forEach((f, i) => {
     if (nowMs - f.mtime > STALE_STATE_MS || (i < files.length - MAX_STATE_FILES && !active(f))) {
@@ -440,21 +442,21 @@ export function endTurn(agent, payload, homeDir) {
 // ---------------------------------------------------------------------------
 // Claude Code background waits (issue #10)
 // ---------------------------------------------------------------------------
-// Stop input carries `background_tasks`: non-empty means the session is paused
-// until background work wakes it, and Claude then starts a turn on its own
-// (https://code.claude.com/docs/en/hooks). Such a Stop is held instead of
-// ending the task. A one-shot deferred sender releases a hold that nothing
-// resumes (e.g. a dev server), so suppression stays bounded.
+// A Stop whose `background_tasks` lists work means the session is paused until
+// that work wakes it; empty means done (https://code.claude.com/docs/en/hooks).
+// Such a Stop is held: the logical task keeps its start and ends only at a Stop
+// that reports nothing in flight (or carries no metadata, as older versions).
+// Nothing is inferred from elapsed time or unchanged task ids: the metadata
+// cannot tell a long build from a server, so neither is declared finished.
 
-/** Ids of well-formed `background_tasks` entries; null when the field is absent or not an array. */
-export function backgroundTaskIds(data) {
+/**
+ * Whether a Stop says Claude will wake itself: background work in flight or a
+ * one-shot scheduled wakeup. Null when the metadata is missing (older Claude Code).
+ */
+export function backgroundPending(data) {
   if (!isObj(data) || !Array.isArray(data.background_tasks)) return null;
-  const ids = new Set();
-  for (const t of data.background_tasks) {
-    if (ids.size >= MAX_TASK_IDS) break;
-    if (isObj(t) && typeof t.id === "string" && t.id.length > 0 && t.id.length <= 256) ids.add(t.id);
-  }
-  return [...ids];
+  if (data.background_tasks.length > 0) return true;
+  return Array.isArray(data.session_crons) && data.session_crons.some((c) => isObj(c) && c.recurring === false);
 }
 
 function readJson(file) {
@@ -466,45 +468,58 @@ function readJson(file) {
   }
 }
 
-const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
-const idList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
-
-/** Background tasks that outlived a task they did not belong to; they no longer hold later turns. */
-function savePersistent(file, ids) {
-  try {
-    if (ids.size) writeFileAtomic(file, JSON.stringify({ ids: [...ids].slice(0, MAX_TASK_IDS) }));
-    else fs.rmSync(file, { force: true });
-  } catch {
-    // Best effort: at worst a persistent task holds one more turn until its release.
-  }
-}
-
 /** End a held task at its original start: later repeats of this completion see the same turn. */
 function closeHold(hold, holdFile, timerFile, lastFile) {
+  const start = Number.isFinite(hold.start) ? hold.start : null;
   try {
     fs.rmSync(holdFile, { force: true });
     fs.rmSync(timerFile, { force: true });
-    if (Number.isFinite(hold.start)) writeFileAtomic(lastFile, String(hold.start));
+    if (start !== null) writeFileAtomic(lastFile, String(start));
   } catch {
     // State is best effort.
   }
-  return Number.isFinite(hold.start) ? hold.start : null;
+  return start;
 }
 
-/** Start the deferred sender that releases a hold nothing resumed. Detached, one shot, bounded. */
-export function spawnRelease({ home, agent, sessionId, token, delayMs }) {
+const pauseBriefly = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+
+/**
+ * Run `fn` holding the session's lock, so the read-check-write of one hook
+ * process never interleaves with another's. Never blocks the agent: a lock
+ * that cannot be had in time, or a state dir that cannot hold one, runs `fn` unlocked.
+ */
+export function withSessionLock(lockFile, fn, { waitMs = LOCK_WAIT_MS, staleMs = LOCK_STALE_MS, now = Date.now, pause = pauseBriefly } = {}) {
+  const deadline = now() + waitMs;
+  let owned = false;
+  while (!owned) {
+    try {
+      fs.writeFileSync(lockFile, String(process.pid), { flag: "wx", mode: 0o600 });
+      owned = true;
+    } catch (err) {
+      if (err.code !== "EEXIST") break;
+      let stale = false;
+      try {
+        stale = now() - fs.statSync(lockFile).mtimeMs > staleMs;
+      } catch {
+        // Released meanwhile: retry.
+      }
+      if (stale) {
+        // shortcut: two hooks taking over the same crashed lock at once can both win; needs a crash plus a race within ms.
+        try {
+          fs.rmSync(lockFile, { force: true });
+        } catch {
+          break;
+        }
+        continue;
+      }
+      if (now() >= deadline) break;
+      pause();
+    }
+  }
   try {
-    const args = ["--agent", agent, "--event", "done", "--session", sessionId, "--release-token", token, "--release-after", String(delayMs)];
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...args], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-      env: { ...process.env, CLI_PING_HOME: home },
-    });
-    child.on("error", () => {});
-    child.unref();
-  } catch {
-    // The hold then ends at the next prompt of this session or as stale state.
+    return fn();
+  } finally {
+    if (owned) fs.rmSync(lockFile, { force: true });
   }
 }
 
@@ -754,8 +769,6 @@ export async function notifyEvent({
   nowMs = Date.now(),
   now = new Date(nowMs),
   sleep,
-  release = "", // token of a deferred background-wait release (set by main(), never from a payload)
-  scheduleRelease = spawnRelease,
 } = {}) {
   const home = resolveHomeDir(homeDir);
   const agentName = sanitizeAgentName(agent);
@@ -798,85 +811,47 @@ export async function notifyEvent({
     return result;
   };
 
-  // Claude background waits: only with a session id (state is per session) and while Done is wanted.
-  const waitMs = config.backgroundWaitSeconds * 1000;
-  const doneWanted = agentPrefs.enabled !== false && (agentPrefs.events?.done ?? config.events.done);
-  const holdFile = agentId === "claude" && ev.sessionId && waitMs > 0 && doneWanted ? path.join(stateDir, `${key}.hold`) : "";
-  const persistentFile = path.join(stateDir, `${key}.bg`);
+  // Claude background waits need a session id: state is per session.
+  const holdFile = agentId === "claude" && ev.sessionId ? path.join(stateDir, `${key}.hold`) : "";
 
-  if (release && (!holdFile || ev.kind !== "done")) return finish(done({ reason: "release_superseded" }));
-
-  if (ev.kind === "start") {
-    const hold = holdFile ? readJson(holdFile) : null;
-    try {
-      if (hold && nowMs - hold.at > waitMs) {
-        // Its release was lost: this prompt starts a new task, and the held tasks proved persistent.
-        fs.rmSync(holdFile, { force: true });
-        savePersistent(persistentFile, new Set([...idList(readJson(persistentFile)?.ids), ...idList(hold.ids)]));
-      } else if (hold) {
-        // Continuation (usually Claude waking itself): keep the original start, cancel the pending release.
-        writeFileAtomic(holdFile, JSON.stringify({ ...hold, resumed: true, token: "" }));
-      }
-      const keep = isObj(data) && data.preserve_existing && fs.existsSync(timerFile);
-      if (!keep) writeFileAtomic(timerFile, String(nowMs));
-    } catch {
-      // Timer is optional.
+  // One hook process at a time per session reads and changes its state.
+  const state = withSessionLock(path.join(stateDir, `${key}.lock`), () => {
+    if (ev.kind === "end") {
+      // The session is over (exit, /clear, /resume): its work, held or running, ends unannounced.
+      for (const f of [holdFile, timerFile]) if (f) fs.rmSync(f, { force: true });
+      return { early: { reason: "session_ended" } };
     }
-    return { sent: false, skipped: false, reason: "timer_started", key };
-  }
-
-  // Completion ends the turn; a repeated completion or a late input uses the ended turn's start.
-  let turnStart;
-  let endMs = nowMs;
-  const taskIds = holdFile && ev.kind === "done" && !release ? backgroundTaskIds(data) : null;
-  if (release) {
-    // Deferred sender: release the hold only if it is still the one it was started for.
-    const hold = readJson(holdFile);
-    if (!hold || hold.resumed || hold.token !== release) return finish(done({ reason: "release_superseded" }));
-    savePersistent(persistentFile, new Set([...idList(readJson(persistentFile)?.ids), ...idList(hold.ids)]));
-    turnStart = closeHold(hold, holdFile, timerFile, lastFile);
-    if (Number.isFinite(hold.at)) endMs = hold.at; // the task ended when Claude stopped
-  } else if (taskIds) {
-    const hold = readJson(holdFile);
-    const known = new Set(idList(readJson(persistentFile)?.ids));
-    const persistent = new Set(taskIds.filter((id) => known.has(id))); // forget tasks that ended
-    let pending = taskIds.filter((id) => !persistent.has(id));
-    let resumeOnly = false;
-    if (hold?.resumed && pending.length && sameSet(pending, idList(hold.ids))) {
-      // Claude resumed although none of the held tasks finished and none started: they did not
-      // cause the wake-up, so they are persistent and this turn is the user's own task.
-      for (const id of pending) persistent.add(id);
-      pending = [];
-      resumeOnly = true;
-    }
-    savePersistent(persistentFile, persistent);
-    if (pending.length) {
-      if (hold && !hold.resumed && sameSet(pending, idList(hold.ids))) return finish(done({ reason: "background_wait" })); // repeated Stop
-      const token = crypto.randomBytes(8).toString("hex");
-      const start = hold ? hold.start : readMs(timerFile);
-      let held = false;
+    if (ev.kind === "start") {
+      // During a hold the held task keeps its start; this timer covers only the new turn.
       try {
-        writeFileAtomic(holdFile, JSON.stringify({ start: Number.isFinite(start) ? start : null, at: nowMs, ids: pending, token, resumed: false }));
-        held = true;
-        scheduleRelease({ home, agent: agentName, sessionId: ev.sessionId, token, delayMs: waitMs });
+        const keep = isObj(data) && data.preserve_existing && fs.existsSync(timerFile);
+        if (!keep) writeFileAtomic(timerFile, String(nowMs));
       } catch {
-        // Cannot hold without state: fall through and notify now, as v2.0.0 did.
+        // Timer is optional.
       }
-      if (held) return finish(done({ reason: "background_wait" }));
+      return { early: { reason: "timer_started", key } };
     }
-    if (hold && !resumeOnly) turnStart = closeHold(hold, holdFile, timerFile, lastFile);
-    else if (hold) fs.rmSync(holdFile, { force: true });
-  }
-  if (turnStart !== undefined) {
-    // Already decided above.
-  } else if (ev.kind === "done" || ev.kind === "error") {
-    const hold = holdFile && ev.kind === "error" ? readJson(holdFile) : null;
+    if (ev.kind === "input") return { turnStart: readMs(timerFile) ?? readMs(lastFile) };
+
+    const hold = holdFile ? readJson(holdFile) : null;
+    if (ev.kind === "done" && holdFile && config.waitForBackgroundTasks && backgroundPending(data) === true) {
+      try {
+        const start = hold ? hold.start : readMs(timerFile);
+        writeFileAtomic(holdFile, JSON.stringify({ start: Number.isFinite(start) ? start : null, at: nowMs }));
+        return { early: { reason: "background_wait" } };
+      } catch {
+        // Cannot hold without state: notify now, as v2.0.0 did.
+      }
+    }
+    // Completion ends the turn; a repeated completion uses the ended turn's start.
     // `turn_started_ms` present (even null): the caller already ended the turn, see endTurn().
-    if (isObj(data) && "turn_started_ms" in data) turnStart = Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null;
-    else if (hold) turnStart = closeHold(hold, holdFile, timerFile, lastFile); // a failure ends the held task
-    else turnStart = claimTimer(timerFile, lastFile) ?? readMs(lastFile);
-  }
-  else turnStart = readMs(timerFile) ?? readMs(lastFile);
+    if (isObj(data) && "turn_started_ms" in data) return { turnStart: Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null };
+    if (hold) return { turnStart: closeHold(hold, holdFile, timerFile, lastFile) }; // also on a failure or missing metadata
+    return { turnStart: claimTimer(timerFile, lastFile) ?? readMs(lastFile) };
+  });
+  if (state.early) return state.early.reason === "timer_started" ? { sent: false, skipped: false, ...state.early } : finish(done(state.early));
+  const { turnStart } = state;
+  const endMs = nowMs;
   let durationMs;
   if (ev.kind !== "input" && turnStart !== null && endMs >= turnStart) durationMs = endMs - turnStart;
 
@@ -954,7 +929,7 @@ export function safeJsonParse(raw) {
 }
 
 export function parseCliArgs(argv) {
-  const result = { agent: "AI Agent", event: "done", payload: "", jsonStdout: false, detach: false, session: "", message: "", releaseToken: "", releaseAfterMs: 0 };
+  const result = { agent: "AI Agent", event: "done", payload: "", jsonStdout: false, detach: false, session: "", message: "" };
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -968,12 +943,6 @@ export function parseCliArgs(argv) {
     else if (arg === "--message") result.message = next();
     else if (arg === "--json-stdout") result.jsonStdout = true;
     else if (arg === "--detach") result.detach = true;
-    // Set only by the deferred sender this runtime spawns for a Claude background wait.
-    else if (arg === "--release-token") result.releaseToken = next().slice(0, 64);
-    else if (arg === "--release-after") {
-      const ms = Number(next());
-      result.releaseAfterMs = Number.isInteger(ms) && ms > 0 ? Math.min(ms, MAX_RELEASE_DELAY_MS) : 0;
-    }
     else if (!arg.startsWith("-")) positional.push(arg);
   }
   // Codex `notify` passes the JSON payload as the last positional argument.
@@ -1038,9 +1007,8 @@ export async function main(argv = process.argv.slice(2)) {
   const args = parseCliArgs(argv);
   if (args.detach && respawnDetached(argv)) return;
   try {
-    if (args.releaseToken) await new Promise((resolve) => setTimeout(resolve, args.releaseAfterMs));
-    const stdinText = args.payload || args.releaseToken ? "" : await readStdinSafe();
-    const result = await notifyEvent({ agent: args.agent, event: args.event, payload: buildPayload(args, stdinText), release: args.releaseToken });
+    const stdinText = args.payload ? "" : await readStdinSafe();
+    const result = await notifyEvent({ agent: args.agent, event: args.event, payload: buildPayload(args, stdinText) });
     if (process.env.CLI_PING_DEBUG === "1") process.stderr.write(`cli-ping: ${result.sent ? "sent" : result.reason}\n`);
   } catch {
     // Never break the parent AI CLI.

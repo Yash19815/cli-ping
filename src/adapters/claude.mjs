@@ -19,6 +19,10 @@ export const EVENTS = {
   Stop: { event: "Done", timeout: 20 },
   StopFailure: { event: "Error", timeout: 20 },
   Notification: { event: "Input", matcher: NOTIFICATION_MATCHER, timeout: 20 },
+  // Clears a held background wait when the session ends (no alert). SessionEnd hooks
+  // share a short exit budget; the runtime does no network work for it.
+  // Interrupt (v2.1.335+) is not registered: older versions warn about unknown events.
+  SessionEnd: { event: "End", timeout: 5 },
 };
 
 // CLAUDE_CONFIG_DIR replaces ~/.claude (https://code.claude.com/docs/en/env-vars).
