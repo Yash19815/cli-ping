@@ -1,5 +1,16 @@
 # Performance report
 
+| Interpretation | Rule |
+|---|---|
+| Benchmarks | Historical Windows/Node measurements; ranges include workstation noise |
+| Runtime timeout | One total `timeoutMs` budget, including retries, plus process startup |
+| Comparison | Use the same machine, scenarios and candidate boundaries |
+
+**No new benchmark claim:** all timings and package sizes below retain their original dates and scope.
+
+<details markdown="1">
+<summary>Original background, scope, and supporting context</summary>
+
 Measured with `scripts/bench.mjs` (no dependencies). Each scenario spawns a fresh `node` process. The figure for each run is the median of 20 iterations, and two interleaved runs per version were made on the same machine.
 
 - **Machine**: Windows 11 Pro, Node v26.2.0, 2026-12-08
@@ -7,6 +18,8 @@ Measured with `scripts/bench.mjs` (no dependencies). Each scenario spawns a fres
 - **Current**: branch `feat/production-readiness`. The *Remediated* column was measured on 2026-12-09 at the independent-audit remediation (code at `cdd0422`), two runs of 20 iterations, same machine and Node version.
 
 Run-to-run noise on this workstation is large: the same baseline command measured 70–98 ms in different runs. The ranges below show both runs and should be read as rough figures, not precise ones.
+
+</details>
 
 | Scenario | Baseline v1.1.0 (ms) | v2 at `9b03d8f` (ms) | Remediated (ms) | Change |
 |---|---|---|---|---|
@@ -25,6 +38,9 @@ Run-to-run noise on this workstation is large: the same baseline command measure
 
 ## Regression found and fixed during this work
 
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
+
 The first v2 measurement showed **≈ 700 ms** for the "server down" case. It had two causes:
 
 1. Request errors without a socket cause, such as fetch's "bad port" rejection, were treated as transient and retried.
@@ -35,6 +51,8 @@ Both are fixed in `sendNtfy`, and `test/security.test.mjs` covers them. The inde
 The remediation also prunes state on every event (IR-12) and hashes a per-request identity for duplicates (IR-05). The closed-port and local-sink figures overlap the earlier v2 runs; any added cost is below this machine's run-to-run noise and was not separately attributed.
 
 The baseline bench also used port 1 as its "closed port". Fetch blocks port 1, so that scenario never opened a socket. The bench now uses a port that was just closed. It also sets `dedupSeconds: 0`, because v2's duplicate suppression would otherwise skip every send after the first.
+
+</details>
 
 ## Package size
 

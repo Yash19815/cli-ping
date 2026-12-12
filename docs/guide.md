@@ -8,13 +8,31 @@ title: Getting started
 
 # Getting started
 
+| Step | Action |
+|---|---|
+| 1 | Install the ntfy phone app |
+| 2 | Run `npx cli-ping`, or `node bin/cli-ping.mjs` from a checkout |
+| 3 | Subscribe to the printed topic and restart agent sessions |
+| Codex | Review and trust the new hooks in `/hooks` |
+| Need help? | Run `cli-ping --doctor`; see [configuration](CONFIGURATION.md) and [compatibility](AGENT_COMPATIBILITY.md) |
+
+**Privacy and reachability:** public topics are bearer secrets. Managed Docker is loopback-only and cannot be reached directly by a phone.
+
+<details markdown="1">
+<summary>Original background, scope, and supporting context</summary>
+
 **Stop watching your terminal.** cli-ping sends a push notification to your phone when your AI coding agent finishes a task, hits an error, or is waiting for your approval. It works with Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor, Qoder, OpenCode and Pi.
 
 [Get started](#quick-start){ .md-button .md-button--primary }
 [Configuration](CONFIGURATION.md){ .md-button }
 [GitHub](https://github.com/Yash19815/cli-ping){ .md-button }
 
+</details>
+
 ## Why cli-ping
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 <div class="grid cards" markdown>
 
@@ -55,6 +73,8 @@ title: Getting started
     Minimum duration, quiet hours, per-agent and per-event switches, and duplicate suppression mean you are pinged only when it matters.
 
 </div>
+
+</details>
 
 ## How it works
 

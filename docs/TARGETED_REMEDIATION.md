@@ -1,5 +1,14 @@
 # Targeted review remediation — 2026-12-11
 
+| Final recorded disposition | Limit |
+|---|---|
+| Owner approved restricted ntfy risk, December 11, 2026 | Vulnerabilities remain unpatched; every restriction still applies |
+| Managed Docker | Loopback-only; no LAN/public exposure, forwarding, proxies or tunnels |
+| Release | 2.0.0 published through OIDC; integrity and provenance recorded |
+| Evidence | Owner observations and implementation-side checks are explicitly attributed |
+
+**Read the final owner decision first.** Pending-approval wording in the earlier RR sections is retained as history, not the current recorded decision.
+
 ## Final owner decision and acceptance update
 
 Recorded December 11, 2026.
@@ -42,6 +51,9 @@ Base candidate: `47e6e4a928a36f628f46468fdd9970152feca7e4`. Scope: RR-01 through
 
 ## RR-01 — release rehearsal
 
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
+
 The NUL bytes were not Git record separators. On this Windows host `bash` resolves to `C:\windows\system32\bash.exe`. A minimal `bash -c` probe returned exit 1 and UTF-16LE text: `Access is denied`, `Bash/Service/CreateInstance/E_ACCESSDENIED`. Decoding those bytes as UTF-8 produced alternating NULs. The old rehearsal ignored Bash status and compared error text or empty output as tag SHAs. Empty output could falsely pass the deleted-tag check.
 
 Rehearsal now runs `git ls-remote` directly with argument arrays. It validates status, SHA/ref lines, duplicate refs and peeled-tag consistency. It prefers the annotated tag's peeled commit. Successful empty output alone means absent; unavailable remotes, signals, spawn errors and malformed output fail closed. Production workflow tag/main ancestry, tag revalidation, tarball identity and registry gates are preserved.
@@ -49,6 +61,8 @@ Rehearsal now runs `git ls-remote` directly with argument arrays. It validates s
 `npm pack` status is checked before JSON/path access. One validated entry supports the npm <=11 array, npm 12 keyed object and single-entry forms. Error objects, multiple entries, unsafe filenames and missing integrity are rejected. Rehearsal additionally validates file inventory and sizes. Pack/install failures report the failed command instead of an undefined-path crash. All rehearsal/package-check npm calls use temporary caches, including the unreachable-registry control.
 
 The original script already assigned `process.exitCode = report.ok ? 0 : 1`; no source defect explaining the owner's later `$LASTEXITCODE = 0` was established. Shell state can be overwritten by subsequent commands. Parent-process verification is authoritative: the corrected full rehearsal returns 0, and a deliberately missing-package fixture returns 1 with `ok: false`. The regression suite checks that exit code directly, plus negative tag/status/pack controls. It does not use PowerShell's later session status as evidence.
+
+</details>
 
 ## RR-02 — owner-verified current security inventory
 
@@ -71,6 +85,9 @@ OpenCode delivery is best effort and bounded by the HTTP delivery budget once th
 
 ## RR-05 — restricted managed deployment; approval pending
 
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
+
 Official GitHub release metadata still identifies v2.38.4 as latest. Docker Hub `latest` still resolves to `sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559` (updated December 8). Its linux/amd64 manifest is `sha256:109bdc09ada118b9664f1c768b005501ba35a40d7989f26b51751ef5f16e542f`; linux/arm64 is `sha256:0299917e9bd5728fbffc2610d53b67159dc536a281509f94286ebbda32ed829d`. No newer patched official release/latest image was found, so the pin is unchanged and no replacement image scan was necessary.
 
 Owner's latest Trivy evidence reports eight UNKNOWN entries representing six unique CVEs per architecture, with no HIGH/CRITICAL results: CVE-2026-97044, -97047, -97048, -97049, -97050 and -97053. Affected Go 1.27.4 and x/net 0.63.0; reported fixes Go 1.27.5 and x/net 0.64.0. UNKNOWN does not establish low severity or exploitability.
@@ -88,6 +105,8 @@ Restrictions requiring owner approval:
 No residual risk is accepted by this patch. Owner must approve the restricted deployment risk or hold self-hosted deployment until upstream provides a patched image. First real npm OIDC publication remains an external acceptance item.
 
 Sources: [official release metadata](https://api.github.com/repos/binwiederhier/ntfy/releases/latest), [Docker Hub latest metadata](https://hub.docker.com/v2/repositories/binwiederhier/ntfy/tags/latest).
+
+</details>
 
 ## Verification
 
@@ -107,6 +126,9 @@ Tests and package checks used isolated profiles/caches. No new runtime or develo
 
 ## Real Docker rollback follow-up
 
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
+
 The owner reported 32/33 on `e3f420f`: the old `192.0.2.7` failure trigger was rejected by the new loopback policy before Docker could park the original. The harness now keeps `127.0.0.1` and passes a run-specific nonexistent executable through Docker's `--entrypoint` option. Every Docker command still executes against the real daemon and pinned image; no command result or failure is mocked. Production code and exposure restrictions are unchanged.
 
 Fresh live run: December 11, 2026, 05:43:32–05:44:15 UTC; `desktop-linux`, `npipe:////./pipe/dockerDesktopLinuxEngine`, pinned ntfy 2.38.4, linux/amd64. All **34/34** emitted checks passed; harness exit 0 and `ok: true`. This host took the LAN-present branch, which emits two reachability checks instead of the single no-LAN check; no assertion was removed to meet a numeric target.
@@ -120,3 +142,5 @@ Evidence for run `cli-ping-qual-84112ce6`:
 - Cleanup left no run-specific container or volume. All 18 inventory records for pre-existing containers, volumes, networks and contexts matched the baseline (baseline SHA-256 prefix `e0e2469ede464577`). Only disposable qualification resources were removed; existing resources were not mutated.
 
 Relevant targeted regression tests: 29 passed, 0 failed. Script syntax and `git diff --check` passed. No full regression gate, broad audit or live agent qualification was repeated for this harness-only change.
+
+</details>

@@ -1,10 +1,28 @@
 # Configuration
 
+| Need | Setting or command |
+|---|---|
+| Edit a preference | `cli-ping config set <key> <value>` |
+| Locate settings | `~/.cli-ping/config.json`; `CLI_PING_HOME` relocates cli-ping only |
+| Reduce noise | `minSeconds`, `quietHours.*`, `perAgent.*` |
+| Control content | `privacy`: `minimal` by default; excerpts require `detailed` |
+| Share preferences | `cli-ping --export` excludes token, topic and endpoint; `--include-secrets` includes them |
+
+**Validation:** malformed JSON is never overwritten. Change the server or topic by rerunning setup, not `config set`.
+
+<details markdown="1">
+<summary>Storage, validation, and portable setups</summary>
+
 cli-ping keeps its settings in `~/.cli-ping/config.json` (schema version 2). You can change them with `cli-ping config set <key> <value>`, which validates each value before saving, or you can edit the file by hand. If a hand-edited value is invalid, the default is used for that value and `cli-ping --doctor` reports it. A file that is not valid JSON is never overwritten.
 
 Set `CLI_PING_HOME` to use a different home directory, which is useful for tests or portable setups.
 
+</details>
+
 ## Keys
+
+<details markdown="1">
+<summary>All keys, defaults, allowed values, and effects</summary>
 
 | Key | Default | Values | Effect |
 |---|---|---|---|
@@ -31,6 +49,8 @@ Set `CLI_PING_HOME` to use a different home directory, which is useful for tests
 
 Agent IDs: `claude`, `codex`, `gemini`, `copilot`, `cursor`, `qoder`, `opencode`, `pi`. Integrations that use `cli-ping notify` take the lower-case slug of their `--agent` name, for example `my-tool`.
 
+</details>
+
 ## Examples
 
 ```sh
@@ -46,7 +66,7 @@ cli-ping config reset                                  # all preferences to defa
 
 ## Export, import and reset
 
-- `cli-ping --export [file]` writes the configuration without the token. The file contains the topic, and the topic is a secret on public ntfy. Add `--include-secrets` to include the token; a warning is printed.
+- `cli-ping --export [file]` excludes `authToken`, `topic` and `endpoint`. Add `--include-secrets` to include them; a warning is printed. A default export can reuse the current topic only on the same server origin; a new machine needs setup or an explicitly secret-bearing export.
 - `cli-ping --import <file>` validates the whole file first and asks before it replaces anything (pass `--yes` to skip the question). A missing token is kept from the current config **only when the server is the same**. Import does not change agent hooks; run `npx cli-ping` afterwards.
 - `cli-ping config reset` restores every preference to its safe default.
 
@@ -63,3 +83,16 @@ cli-ping supports only ntfy. Other channels were evaluated for 2.0 and are not b
 | Desktop notifications (Windows toast, macOS `osascript`, Linux `notify-send`) | Not built in | Each OS needs a different, version-dependent mechanism, and no single dependency-free API covers all three. The agents' own desktop alerts already cover the at-the-desk case. The ntfy desktop web app and ntfy's own clients work as an alternative. |
 | Slack / Discord / Telegram / email | Not built in | ntfy can forward to email itself. For chat apps, use ntfy's webhook support or a self-hosted bridge, which keeps tokens for those services out of cli-ping. |
 | Gotify, Pushover, generic webhook | Roadmap | Possible with plain `fetch`, but each provider needs its own auth model and tests. These are tracked in [ROADMAP.md](https://github.com/Yash19815/cli-ping/blob/main/ROADMAP.md) and depend on demand. |
+
+## Superseded wording
+
+<details markdown="1">
+<summary>Earlier wording retained for history; use the corrected guidance above</summary>
+
+These excerpts are historical and do not describe current behavior.
+
+````text
+- `cli-ping --export [file]` writes the configuration without the token. The file contains the topic, and the topic is a secret on public ntfy. Add `--include-secrets` to include the token; a warning is printed.
+````
+
+</details>

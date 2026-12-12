@@ -1,5 +1,16 @@
 # External qualification report: cli-ping 2.0.0
 
+| Evidence here | Boundary |
+|---|---|
+| Real Docker and agent runs | Apply to the recorded platform, versions and candidate |
+| Security checks and release rehearsal | Retain commands, scan results and limitations |
+| Owner runbook | Instructions are not evidence that those actions ran |
+
+**Historical report:** later publication, owner acceptance and observations are recorded in [targeted remediation](TARGETED_REMEDIATION.md). Earlier pending/accepted-risk contradictions below are superseded by that final decision.
+
+<details markdown="1">
+<summary>Background, original context, and recorded status</summary>
+
 **Real Docker follow-up, 2026-12-11:** all emitted checks passed after replacing the obsolete non-loopback startup-failure trigger with a real missing-entrypoint Docker failure (exit 127). Parking, failed replacement cleanup, original identity, health, authentication and exact cached messages were verified; existing resource inventory was unchanged. See [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md#real-docker-rollback-follow-up) for the recorded run and targeted regressions.
 
 **Current correction, 2026-12-11:** [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md) supersedes historical status below. Owner verified Claude/Codex completion, Codex trust and public ntfy.sh iPhone delivery. Other five integrations lack live lifecycle qualification; Gemini/Copilot detection is not lifecycle evidence. OpenCode's four Windows stub-model runs are implementation-side evidence; delivery remains best effort with a process-tree escape scheduling window. Managed Docker now permits loopback only. Owner has not accepted the ntfy residual risk. Historical statements below describing it as accepted or saying loopback was already the default were incorrect; the wizard and builder previously defaulted to LAN.
@@ -11,6 +22,8 @@ This is implementation-side qualification by the developer session (Claude Code,
 | Starting commit | `df615b58fa1844c401b9b67b0f4093e3069c2337` (CI 23/23 green) |
 | Last code commit | `e32d494`; test-only fix `65ca638` (CI 24 pass, deploy skipped, 2026-12-11) |
 | Branch / PR | `feat/production-readiness`, draft PR #6 to `main` (not merged, no tag, nothing published) |
+
+</details>
 
 ## 1. Environment
 
@@ -27,6 +40,9 @@ This is implementation-side qualification by the developer session (Claude Code,
 
 ## 2. Isolation of the real profile
 
+<details markdown="1">
+<summary>Full isolation setup and verification evidence</summary>
+
 - Every agent and CLI run used a temporary home. HOME, USERPROFILE, APPDATA, LOCALAPPDATA, all XDG directories, and PWD were set inside the temporary root, and the agent directory variables were removed. The harnesses refuse to start if any of these points outside the root.
 - Before and after each run, SHA-256 hashes of 343 real configuration files were compared, without reading their contents. The files include the Claude, Codex, Gemini, Copilot, Cursor, Qoder, OpenCode and Pi configuration and hooks, `~/.cli-ping`, and `~/.docker`. Every comparison taken during qualification was unchanged.
 - One comparison on 2026-12-10 did show changes, at 09:44:31. The owner had started an interactive `npm run start` and pressed Ctrl+C at the minimum-duration prompt. That run is the source of the Ctrl+C defect below (F-Q4), not a test leak. The baseline was retaken afterwards (344 files). The final runs left it unchanged.
@@ -34,7 +50,12 @@ This is implementation-side qualification by the developer session (Claude Code,
 
 - 2026-12-11 runs: the snapshot tool was called without its compare option, so it recorded hashes but compared nothing. Modification times were used instead: none of the 344 real files changed during these runs (03:30–04:30 UTC). `.claude/settings.json` and `.codex/config.toml` had last changed on 2026-12-10 at 06:31 and 09:29 UTC, when no test was running.
 
+</details>
+
 ## 3. Phase 1: real Docker qualification (IR-09, IR-10)
+
+<details markdown="1">
+<summary>Docker commands, checks, results, and limitations</summary>
 
 **Status: LIVE PASS.** The harness is `scripts/qualify/docker-live.mjs` and runs against the real engine with disposable, randomly named resources. Final run at `7bf9d05`: 33/33 checks passed, with 143 real Docker commands recorded (exit codes in the JSON report).
 
@@ -64,7 +85,12 @@ Defects found in this phase, each with its root cause, fix and regression test:
 - **F-Q2 Volumes did not follow the container name** (`bda1873`). A container with a custom name mounted the default `cli-ping-ntfy-cache` and `-auth` volumes, so two installations could share data. Volumes are now `<name>-cache` and `<name>-auth`. The default name keeps the 1.x volume names.
 - **F-Q3 Misleading refusal for 1.x resources** (`bda1873`). cli-ping 1.x created its container and volume without labels, and 2.0 said they were "not created by cli-ping". The messages now explain this and give the removal commands. The CHANGELOG has an upgrade note.
 
+</details>
+
 ## 4. Phase 2: live agent qualification
+
+<details markdown="1">
+<summary>Per-agent runs, events, versions, and evidence</summary>
 
 Statuses use these terms:
 
@@ -217,7 +243,12 @@ None was installed. Package names and endpoint settings come from vendor documen
 | Cursor CLI | installer from cursor.com | Cursor account | Not verified; plan for a real account. |
 | Qoder CLI | installer from qoder.com | Qoder account | Not verified; plan for a real account. |
 
+</details>
+
 ## 5. Phase 3: security assessment
+
+<details markdown="1">
+<summary>Security checks, findings, triage, and caveats</summary>
 
 ### 5.1 Scanners
 
@@ -270,7 +301,12 @@ All workflows start with `contents: read` (Scorecard: `read-all`). Write scopes 
 
 Every third-party action is pinned to a commit SHA. The Semgrep container and the ntfy image are pinned by digest.
 
+</details>
+
 ## 6. Release rehearsal (non-publishing)
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 `scripts/qualify/release-rehearsal.mjs`: **24/24 PASS**. It uses disposable fixtures, a local bare Git origin, and read-only `npm view`.
 
@@ -302,6 +338,8 @@ Defect found and fixed (`ec920ad`):
 
 Still to do by the owner before the first release: set the 2.0.0 date in the CHANGELOG, then do the real tagged release with environment approval. That is the only path that exercises OIDC publishing and provenance.
 
+</details>
+
 ## 7. Defect found from the owner's own run
 
 - **F-Q4 Ctrl+C at a setup prompt did not cancel** (`48be034`).
@@ -311,6 +349,9 @@ Still to do by the owner before the first release: set the 2.0.0 date in the CHA
   - Test: `test/ui.test.mjs`.
 
 ## 8. Measurements
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | | Start (`df615b5`) | End |
 | :--- | :--- | :--- |
@@ -324,7 +365,12 @@ The baseline and the candidate were benchmarked alternately on the same machine.
 
 Update 2026-12-11 (code `e32d494`, with contributor PR #7): 183 tests (181 pass, 2 skip, 0 fail); coverage 97.37 % lines, 88.16 % branches, 97.85 % functions; package 26 files, 57.9 kB packed, 182.7 kB unpacked, 0 dependencies; release rehearsal 24/24. Coverage is slightly below the 12-10 figures; the gates are 90 % and 85 %. Docker qualification was not repeated: no Docker code changed. The benchmark was not repeated: the hook path for the other agents is unchanged.
 
+</details>
+
 ## 9. Remaining blockers and owner actions
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 1. Run the manual Claude Code and Codex live tests (§4.2) and the phone-delivery test (§4.3), and report the results.
 2. Authorise installing, or install yourself, Gemini, Copilot, Cursor, Qoder and Pi, for live runs. Until then they stay BLOCKED (Issue #1, Issue #3).
@@ -339,7 +385,12 @@ Update 2026-12-11 (code `e32d494`, with contributor PR #7): 183 tests (181 pass,
 8. Set the release date, tag, and approve the `npm` environment. IR-17 stays open until the trusted publication succeeds.
 9. Independent requalification (Codex) of the final candidate.
 
+</details>
+
 ## 10. Owner runbook (nothing here was executed)
+
+<details markdown="1">
+<summary>Unexecuted owner commands and rollback instructions</summary>
 
 PowerShell 7. Settings were read on 2026-12-11; re-read before changing anything.
 
@@ -444,3 +495,5 @@ node bin/cli-ping.mjs --uninstall --dry-run
 ```
 
 Then choose one: finish setup (`npm run start`) or remove it (`node bin/cli-ping.mjs --uninstall`). Rollback is copying the files back from `$b`. Do not copy a `.cli-ping.bak` over a live file without reading the diff: it is only the copy from before the latest edit. Delete the two leftover `*.tmp*` files only if the listing shows they are the ones named in §7.
+
+</details>

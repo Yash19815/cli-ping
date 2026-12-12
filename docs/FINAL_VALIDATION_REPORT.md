@@ -1,5 +1,13 @@
 # Final validation report
 
+| Read | Purpose |
+|---|---|
+| Dated result sections | Exact candidate, environment, commands and measurements |
+| Acceptance criteria / Not verified | Boundaries of each historical run |
+| [Final recorded disposition](TARGETED_REMEDIATION.md) | Later owner decision, main integration and publication |
+
+**Historical measurements:** retained results are not fresh checks of the present working tree. Earlier pending publication and qualification statements must be read with the later updates.
+
 ## External qualification (2026-12-10)
 
 Full evidence: [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md).
@@ -23,6 +31,9 @@ The 2026-12-09 statements below are kept as recorded. Where they say "not run lo
 
 ## Remediation candidate (2026-12-09)
 
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
+
 These checks were run after the independent-audit remediation, at code commit `cdd0422` on `feat/production-readiness`, on Windows 11 Pro with Node v26.2.0 and npm 12.2.1. Linux and macOS are covered only by CI on PR #6. These are the implementer's results, **not independent acceptance**. Requalification is pending ([REQUALIFICATION_HANDOFF.md](REQUALIFICATION_HANDOFF.md)).
 
 | Check | Command | Result |
@@ -41,11 +52,16 @@ Not verified: live agents, physical phone delivery, a real Docker engine, npm tr
 
 ---
 
+</details>
+
 ## Previous candidate `9b03d8f` (superseded)
 
 The branch is `feat/production-readiness`, and the baseline is `6b9c973` (1.1.0 source). The checks below were run on 2026-12-08 on Windows 11 with Node v26.2.0 and npm 12.2.1. Linux and macOS are covered only by CI.
 
 ## Local results (fresh run)
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | Check | Command | Result |
 |---|---|---|
@@ -68,6 +84,8 @@ The smoke checks were:
 9. The input alert is delivered, and minimal privacy hides the message.
 10. `--uninstall` removes all hooks and state.
 
+</details>
+
 ## Before and after
 
 | Metric | Baseline (1.1.0) | 2.0.0 |
@@ -83,6 +101,9 @@ The full method is in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md).
 
 ## Acceptance criteria
 
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
+
 | Area | Status |
 |---|---|
 | Nothing sensitive is sent by default | ✓ `minimal` is the default and is covered by tests and the smoke run |
@@ -95,6 +116,8 @@ The full method is in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md).
 | CI on 3 operating systems, CodeQL, Semgrep, Trivy, Scorecard | Workflows committed. Results are pending the first run on the pushed branch; see below |
 | Release infrastructure | ✓ `release.yml` with OIDC and provenance. Nothing tagged or published |
 | Community files, templates, labels, Discussions, private vulnerability reporting | ✓ |
+
+</details>
 
 ## CI on the pushed branch
 

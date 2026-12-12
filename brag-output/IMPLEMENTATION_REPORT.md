@@ -1,8 +1,20 @@
 # cli-ping launch commercial — implementation and validation
 
+| Read | Purpose |
+|---|---|
+| Delivery | Exact files, formats, sizes and duration |
+| Story / sound / visual checks | Approved content, technical choices and evidence |
+| Website / repository checks | Recorded integration and isolation validation |
+| Review limits | What this session did not verify |
+
+**Dated report:** measurements belong to the December 12, 2026 production session; the film does not establish live delivery or universal agent support.
+
 December 12, 2026. Baseline `main`/`origin/main`: `67afe00`. Feature branch: `feat/launch-video`. Full Brag 0.6.0 voice workflow, local Hyperframes 0.10.36, sequential production in one Codex session. No subagents, extra worktrees, publication, release tags, merge or deployment.
 
 ## Delivery
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | Deliverable | Repository-relative local path | Actual size | Format |
 | --- | --- | ---: | --- |
@@ -18,7 +30,12 @@ The picture contains exactly 1,185 frames over 39.5 seconds. Both MP4 files have
 
 WebM is 28.15% smaller than MP4, which justifies retaining both local formats. Both are comfortably below the requested 5–8 MB ceiling. Decoded optimized permission and end-card frames were inspected for legible text. MP4 versus master SSIM is 0.997606; this is supporting compression evidence, not a substitute for visual review.
 
+</details>
+
 ## Story, identity and factual boundaries
+
+<details markdown="1">
+<summary>Approved scenes, product identity, and claim boundaries</summary>
 
 All eight approved beats are present: delegation, scrolling, stalled permission prompt, cli-ping reveal, attention notification, coffee/completion, benefits/eight adapter names, and install end card. First-person vector hands, the same graphite phone/laptop, warm desk lighting, original cat/rock/duck feed art, perspective and camera moves supply the storytelling layer. Site charcoal/green/amber, local Inter/JetBrains Mono and actual terminal favicon/wordmark supply the product layer.
 
@@ -26,7 +43,12 @@ Runtime verification uses `buildMessage`, `LABELS` and the Claude adapter. Notif
 
 `ATTRIBUTION.md` records original graphics/music/effects, retained OFL font notices, the GSAP Standard No Charge licence and Kokoro/Hyperframes sources. No stock footage, real feeds/profiles, commercial music, paid voice API or external generation upload was used.
 
+</details>
+
 ## Voice and sound
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 Catalogue male voices `am_adam`, `am_michael` and `bm_george` were generated as local audition WAVs. The delivered voice is `am_michael`; eight scene segments were generated early and measured with FFprobe. Synthesis pronunciation input spells `C L I ping`; the public transcript/captions preserve `cli-ping`. No pitch shifting is used.
 
@@ -36,7 +58,12 @@ The benefits narration measures 6.336 seconds. To preserve the approved narratio
 
 This host cannot consume audio input. Therefore an auditory ranking of the three voices, the claim that the selected voice is the deepest natural-sounding option, final pronunciation and subjective mix intelligibility remain unverified by listening. The owner should listen to the rendered film before approving deployment. The actual narration and mix are present and pass timing/level checks.
 
+</details>
+
 ## Visual production checks
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 - Hyperframes doctor: `ok: true`; Node, FFmpeg/FFprobe and headless Chrome available. Local Kokoro installed in ignored `.voice-venv`, separate from both production npm and the MkDocs environment.
 - Draft render: 1080p, 15 FPS, 39.5 seconds. Decoded frames inspected at 2 FPS through the complete story, followed by full-resolution approval/end-card inspection and refined typing/swipe snapshots.
@@ -45,7 +72,12 @@ This host cannot consume audio input. Therefore an auditory ranking of the three
 - Final master and both optimized formats were decoded. FFmpeg black detection reports no black intervals of 0.08 seconds or longer. The intentionally dark visual design remains populated with the scene content.
 - Original render, draft, JPG poster, stems, premix, snapshots and complete diagnostics stay in ignored local storage. None of the model/tool installations, waveform caches, renderer cache or Context Mode database is committed.
 
+</details>
+
 ## Website checks
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 The dedicated section immediately follows the hero and precedes integrations. Existing hero text/install/copy controls, terminal/phone preview and separate interactive demo are preserved. Native video provides volume, fullscreen, keyboard controls and mobile inline playback. The optional play button is a small enhancement; native controls and the descriptive transcript work without JavaScript. Explicit 16:9 sizing and poster dimensions reserve the player space. No surrounding decorative animation was added.
 
@@ -65,7 +97,12 @@ The dedicated section immediately follows the hero and precedes integrations. Ex
 
 The ordinary Python/MkDocs preview servers returned HTTP 200 for Range requests, so MP4 seek tests initially failed against those local servers. The range-capable static preview returns **HTTP 206** and actual seeking, captions, end/replay and fullscreen tests pass there. This was a test-server limitation, not an encoding workaround or a production player change.
 
+</details>
+
 ## Relative performance
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 Three cold browser contexts per viewport/site compared the original main CSS/JS and pre-video HTML against the integrated page. The baseline fixture was reconstructed in ignored evidence without creating a Git checkout/worktree. Both tests use local HTTP, with no network throttling; timings are diagnostic, not a production performance promise.
 
@@ -76,7 +113,12 @@ Three cold browser contexts per viewport/site compared the original main CSS/JS 
 
 The generated site is **8,653,432 bytes**. Current [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) allow a published site up to 1 GB, a 10-minute deployment timeout and a soft 100 GB/month bandwidth allowance. The master/editable production stays outside `docs/`; only compact website assets enter Pages. The existing Pages workflow remains unchanged and deploys only from main, not this feature branch.
 
+</details>
+
 ## Repository verification
+
+<details markdown="1">
+<summary>Commands, examples, and supporting notes</summary>
 
 All required commands pass with actual exit code 0:
 
@@ -92,6 +134,8 @@ The existing `.venv/Scripts/python.exe` was used for both Python commands. The s
 Diff against `67afe00` confirms no changes to `src/`, `bin/`, `test/`, root `package.json`, `.github/`, security policy, compatibility/qualification reports or independent review evidence. Existing backup stash remains intact. The added-text credential/private-path scan passes. No unrelated full CLI regression suite was run.
 
 Full local evidence: `brag-output/evidence/` (ignored). Important records: `check-final.json`, `render-preview.log`, `render-master.log`, `media-validation.json`, `browser-layout-final.json`, `browser-playback.json`, `browser-performance.json`, `repository-validation.json`, `audio-analysis.log`, `silence-analysis.log`, `blackdetect.log`, `compression-ssim.log`, `final-mkdocs.log`, `final-site.log`, `final-package-check.log` and both context-stat reports.
+
+</details>
 
 ## Preview and reproduction
 

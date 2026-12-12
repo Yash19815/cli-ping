@@ -1,6 +1,13 @@
 # test/
 
+**Run:** `npm test` or `npm run coverage`. Both preload the full throwaway-home isolation helper; Docker and network tests use fakes or localhost.
+
+<details markdown="1">
+<summary>Full test isolation and scratch-home requirements</summary>
+
 Run with `npm test` (`node --test`). There is no install step and no dependencies. `npm test` and `npm run coverage` preload `scripts/test-env.mjs`, which points `HOME`, `USERPROFILE` and `CLI_PING_HOME` at a temporary folder and clears every agent config-dir variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME`, `PI_CODING_AGENT_DIR`). Every spawned CLI gets `homeEnv(home)` for its own temp home. `CLI_PING_HOME` alone is not enough: it moves only `~/.cli-ping`, not the agents' folders. Docker and network calls are faked or go to local `127.0.0.1` servers.
+
+</details>
 
 | File | Covers |
 |---|---|

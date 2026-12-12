@@ -1,8 +1,13 @@
 # cli-ping — Implementation Plan
 
+**Historical plan:** use the phase checklist for design intent and completion history. Current release evidence and remaining limits are in [targeted remediation](TARGETED_REMEDIATION.md).
+
 Derived from [AUDIT.md](AUDIT.md). Work happens on `feat/production-readiness`, one commit group per phase.
 
 ## Guiding decisions
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 1. **Runner becomes a real file.** `src/notify-runtime.mjs` is copied verbatim to `~/.cli-ping/notify.mjs`. It stays self-contained (Node built-ins only) so the installed hook never depends on the npm cache. This makes it lintable, scannable and measurable (F-18).
 2. **Privacy default is `minimal`.** New installs and migrated v1 configs send only agent name and event type. `standard` adds duration, an optional project name and safe enums (notification type, error type). `detailed` adds redacted, truncated message text and must be chosen explicitly (F-01).
@@ -13,7 +18,12 @@ Derived from [AUDIT.md](AUDIT.md). Work happens on `feat/production-readiness`, 
 7. **Bounded transport.** Configurable timeout (default 5 s, max 15 s), at most one retry for 429/5xx/network errors inside the same budget, `redirect: "error"`, and a last-error record without secrets for `--doctor` (F-14, F-15).
 8. **Semver major.** Default privacy and Codex/Copilot event changes are behaviour changes, so the next release is `2.0.0`.
 
+</details>
+
 ## Phase checklist
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | Phase | Scope | Findings |
 | :--- | :--- | :--- |
@@ -25,6 +35,8 @@ Derived from [AUDIT.md](AUDIT.md). Work happens on `feat/production-readiness`, 
 | 7 | OIDC trusted-publishing release workflow with provenance, retire `update-package.ps1` | F-21, F-27 |
 | 8–9 | Launch plan, adoption script, open-source impact evidence | — |
 | 10 | Fresh acceptance run and reports | — |
+
+</details>
 
 ## Explicit non-goals
 

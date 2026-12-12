@@ -1,5 +1,14 @@
 # The Waiting Game — reproducible production
 
+| Need | Start here |
+|---|---|
+| Reproduce | Pinned prerequisites and PowerShell commands below |
+| Edit story / visuals | `brag-plan.md`, `composition-brief.md`, then `composition/` |
+| Check claims and outputs | [Implementation report](IMPLEMENTATION_REPORT.md) |
+| Check licences | [Asset ledger](ATTRIBUTION.md) |
+
+**Separation:** video tooling stays outside the production npm package. The film is a labeled simulation, not live-agent qualification.
+
 Full Brag `--voice` production, using local Hyperframes and Kokoro. See `brag-plan.md`, `composition-brief.md`, `ATTRIBUTION.md` and `IMPLEMENTATION_REPORT.md`.
 
 ## Files

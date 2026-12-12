@@ -1,5 +1,16 @@
 # Maintainer setup (one-time, manual)
 
+| Task | Location |
+|---|---|
+| Review repository settings | GitHub security, rulesets and Actions settings |
+| Configure publishing | Protected `npm` environment and npm trusted publisher |
+| Prepare releases | [Release checklist](RELEASE_CHECKLIST.md) |
+
+**Recorded update:** trusted publishing was exercised successfully on December 11, 2026; earlier "not yet published" statements below are historical. Owner-only settings remain manual.
+
+<details markdown="1">
+<summary>Original background, scope, and supporting context</summary>
+
 > **Status 2026-12-10 (verified read-only with `gh api`).**
 >
 > Done:
@@ -18,6 +29,8 @@
 
 These settings need the repository owner's account. They are recommendations: none of them is enabled automatically, so none of them can lock you out unexpectedly.
 
+</details>
+
 ## Already configured (2026-12-08, via `gh`)
 
 - The repository description, homepage and topics.
@@ -26,6 +39,9 @@ These settings need the repository owner's account. They are recommendations: no
 - Labels: `bug`, `enhancement`, `triage`, `compatibility`, `security`, `privacy`, `documentation`, `good first issue`, `help wanted`, `dependencies`.
 
 ## npm trusted publishing (required before the first 2.x release)
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 1. Go to npmjs.com → package **cli-ping** → *Settings* → *Trusted publishing* → *GitHub Actions*.
    - Organization or user: `Yash19815`
@@ -43,6 +59,8 @@ These settings need the repository owner's account. They are recommendations: no
    - npm's documented requirements (checked 2026-12-09 at <https://docs.npmjs.com/trusted-publishers/>): npm CLI ≥ 11.5.1 and Node ≥ 22.14.0 (the workflow uses Node 24 and checks the npm version), `id-token: write`, a GitHub-hosted runner, and `repository.url` in `package.json` matching this repository. Provenance is generated automatically.
 
 No npm token is stored in GitHub, and none should be.
+
+</details>
 
 ## Branch protection for `main` (recommended)
 

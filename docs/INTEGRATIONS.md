@@ -1,5 +1,17 @@
 # Integrating any CLI
 
+| Need | Command or rule |
+|---|---|
+| Send an event | `cli-ping notify --agent my-tool --event done` |
+| Track duration | Pair `start` and `done` with the same `--session` |
+| Keep stdout out of model context | Add `--quiet` |
+| Pass message text | Only `privacy: detailed` sends it; redaction and length limits apply |
+
+**Two contracts:** the public `notify` command can fail with exit `1`; the installed hook runtime always exits `0`.
+
+<details markdown="1">
+<summary>Background, original context, and recorded status</summary>
+
 Any tool that can run a command can send cli-ping notifications. You do not need to change cli-ping itself. The interface below is stable for the 2.x series.
 
 ```sh
@@ -29,6 +41,8 @@ The command uses the same configuration and preferences as the built-in agents:
 - dedup
 
 It does not read any other configuration and does not execute anything.
+
+</details>
 
 ## Examples
 

@@ -1,8 +1,21 @@
 # Privacy and data flow
 
+| Boundary | What to know |
+|---|---|
+| Default payload | Agent name and event; no message excerpts |
+| Detailed mode | Opt-in, redacted on a best-effort basis; not a guarantee |
+| Public topic | Anyone who knows it can read and publish; treat it as a password |
+| Default export | Excludes token, topic and endpoint |
+| Local config | POSIX `0600`; verified protected DACL on Windows |
+
+**Network path:** the configured ntfy server and applicable push relays receive the data described below. Prefer HTTPS beyond trusted local networks.
+
 cli-ping has no telemetry and no backend of its own. The only network traffic it creates is one HTTP `POST` to the ntfy server **you** configured, each time an agent event passes your filters.
 
 ## What is sent per notification
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | Field | minimal (default) | standard | detailed |
 |---|---|---|---|
@@ -31,6 +44,8 @@ In `detailed` mode the excerpt goes through a redactor before it is truncated. T
 
 Redaction **cannot** recognise every secret format, so treat `detailed` mode as "may leak whatever the agent wrote". Use `minimal` or `standard` on repositories that hold sensitive material.
 
+</details>
+
 ## Who can see your notifications
 
 - **Public ntfy.sh**: a topic is not a private channel. Anyone who knows or guesses the topic name can read and publish messages on it. cli-ping generates `<prefix>-<16 random hex>`, which gives 64 bits of entropy. That is hard to guess, but the name is still a bearer secret. It appears in your config, in exports, and in the ntfy app on your phone. For real access control, use a self-hosted server with authentication, or an ntfy.sh account with reserved topics and an access token.
@@ -42,7 +57,7 @@ Redaction **cannot** recognise every secret format, so treat `detailed` mode as 
 
 | Path | Content | Permissions |
 |---|---|---|
-| `~/.cli-ping/config.json` | server URL, topic, optional token, preferences | `0600` on macOS/Linux; on Windows the user-profile ACL applies |
+| `~/.cli-ping/config.json` | server URL, topic, optional token, preferences | `0600` on macOS/Linux; verified protected Windows DACL for the current user, SYSTEM and Administrators; writing is refused if protection fails |
 | `~/.cli-ping/notify.mjs` | the hook runtime (a copy of `src/notify-runtime.mjs`) | default |
 | `~/.cli-ping/state/*.timer`, `*.sent` | start timestamps and dedup markers, keyed by `agent-sha256(session)[:16]` | `0600` |
 | `~/.cli-ping/state/status.json` | time, agent and error category of the last delivery; no endpoint, topic, token or text | `0600` |
@@ -54,3 +69,16 @@ State files older than 24 hours are pruned on every hook event, and at most 500 
 ## Debugging
 
 `CLI_PING_DEBUG=1` makes the hook runtime print a single reason word to stderr, such as `sent`, `quiet_hours` or `delivery_failed`. It never prints message content, the topic or the token. `cli-ping --doctor` masks the topic and token.
+
+## Superseded wording
+
+<details markdown="1">
+<summary>Earlier wording retained for history; use the corrected guidance above</summary>
+
+These excerpts are historical and do not describe current behavior.
+
+````text
+| `~/.cli-ping/config.json` | server URL, topic, optional token, preferences | `0600` on macOS/Linux; on Windows the user-profile ACL applies |
+````
+
+</details>

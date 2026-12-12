@@ -1,3 +1,6 @@
+
+<!-- Keep the description short. Preserve the complete checklist and link supporting evidence. -->
+
 ## What and why
 
 <!-- One topic per PR. Link the issue: Fixes #123 -->

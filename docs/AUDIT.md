@@ -1,10 +1,15 @@
 # cli-ping — Baseline Audit (Phase 0)
 
+**Historical baseline:** December 7, 2026, commit `6b9c973`. Versions, findings and repository state below apply to that snapshot. For the later recorded disposition, see [targeted remediation](TARGETED_REMEDIATION.md).
+
 Audit date: 2026-12-07. Auditor: Claude Code session, working on branch `feat/production-readiness`.
 
 Everything in this document was checked against the source at the baseline commit. Findings that earlier reviews suggested, but that the code does not show, are not listed.
 
 ## 1. Baseline
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | Item | Value |
 | :--- | :--- |
@@ -40,7 +45,12 @@ Measured with `scripts/bench.mjs` (median of 15 runs, Windows 11, Node 26.2.0, l
 | Hook `Done` event, unreachable host | up to 8 s (fixed `AbortSignal.timeout(8000)`) |
 | `~/.cli-ping` size after a run | 7.4 kB |
 
+</details>
+
 ## 2. Architecture (as found)
+
+<details markdown="1">
+<summary>Commands, examples, and supporting notes</summary>
 
 ```
 bin/cli-ping.mjs        Wizard, --status, --test, --uninstall, --help, --version
@@ -71,7 +81,12 @@ Flow: the wizard writes `~/.cli-ping/notify.mjs` and `~/.cli-ping/config.json`, 
 - Exported adapter API (`package.json` `exports: "."`).
 - Zero dependencies, Node 18+.
 
+</details>
+
 ## 3. Upstream agent review (summary)
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 Full detail with sources is in [AGENT_COMPATIBILITY.md](AGENT_COMPATIBILITY.md). Results that affect the audit:
 
@@ -86,7 +101,12 @@ Full detail with sources is in [AGENT_COMPATIBILITY.md](AGENT_COMPATIBILITY.md).
 | OpenCode | V1 function plugin in `~/.config/opencode/plugins/` | Current docs describe a V2 plugin API and say older V1 releases used function exports. Compatibility of the V1 form with current releases is not confirmed. |
 | Pi | extension with `agent_start`, `agent_settled` | `agent_start` can fire more than once per prompt (retries). `ui_prompt_start` signals a user prompt. |
 
+</details>
+
 ## 4. Findings
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 Severity: **P0** critical, **P1** high, **P2** medium, **P3** optional.
 
@@ -147,6 +167,8 @@ Severity: **P0** critical, **P1** high, **P2** medium, **P3** optional.
 - No `postinstall` or other npm lifecycle scripts.
 - Colour output honours `NO_COLOR`, `TERM=dumb` and non-TTY output.
 - `npm pack` contents contain no secrets or test files.
+
+</details>
 
 ## 5. Legacy PowerShell script
 

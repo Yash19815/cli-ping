@@ -1,8 +1,13 @@
 # cli-ping — The Waiting Game
 
+**Approved plan:** eight scenes, 39.5 seconds, landscape, local voice production. The storyboard preserves narration, timing, sound direction and factual limits.
+
 Invocation: `/brag --voice --duration 39.5 --format landscape`. Full Brag workflow, local production only.
 
 ## Planning rubric
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 1. **Product:** a zero-dependency Node.js CLI that connects supported coding-agent lifecycle hooks to ntfy phone notifications.
 2. **Claim:** “Stop watching your terminal.” The joke is an agent waiting for the developer who delegated the work.
@@ -14,6 +19,8 @@ Invocation: `/brag --voice --duration 39.5 --format landscape`. Full Brag workfl
 8. **Share caption:** You delegated the work. Your agent delegated the waiting. Stop watching your terminal with cli-ping.
 9. **User flow:** delegate a task; receive a supported attention notification; return to the terminal to approve; leave for coffee and receive a completion notification.
 
+</details>
+
 ## Identity and claims
 
 Ground `#09090b`, elevated `#18181b`, ink `#fafafa`, muted `#a1a1aa`, green `#22c55e`, amber `#f59e0b`. Inter headings/body, JetBrains Mono terminals/wordmark. Reuse `docs/assets/landing/favicon.svg` and existing OFL fonts.
@@ -21,6 +28,9 @@ Ground `#09090b`, elevated `#18181b`, ink `#fafafa`, muted `#a1a1aa`, green `#22
 Notification title: `Claude Code`. Bodies: `Needs your input`, `Task finished`, from `src/notify-runtime.mjs:buildMessage` and `LABELS`. The simulated terminal approval is local; the phone is not an approval interface. The film labels demonstrations and agent event/qualification differences. No assertion of live permission qualification, exactly-once completion, delivery guarantees, privacy guarantees or fixed premature background completion. No CLI source changes.
 
 ## Storyboard and approved narration
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | Time | Scene and motion | Narration | Sound / transition |
 | --- | --- | --- | --- |
@@ -32,6 +42,8 @@ Notification title: `Claude Code`. Bodies: `Needs your input`, `Task finished`, 
 | 24–29 | First-person hand lifts ceramic coffee cup away from desk. Same laptop continues working. Phone shows green `Task finished`. | And when it's finished, you'll know that too. | Ascending chime, calm musical lift. Cup circle carries into graphic stage. |
 | 29–35.5 | Three large, staggered benefits: **Zero extra AI tokens. Zero npm dependencies. Free and open source.** Eight agent names arranged in two quiet rows. | Zero extra AI tokens. Zero npm dependencies. Completely open source. | Precise rhythmic typography. Collapse into install container. |
 | 35.5–39.5 | Actual branding; **Stop watching your terminal. Let your AI agent ping you.** Type `npx cli-ping`, completed by 36.25 seconds. `Free · MIT licensed · Windows · macOS · Linux`. | Stop watching your terminal. Let your AI agent ping you. | Original sonic signature; fade score at end. |
+
+</details>
 
 ## Voiceover production
 
