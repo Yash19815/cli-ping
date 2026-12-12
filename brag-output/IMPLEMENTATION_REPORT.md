@@ -112,4 +112,6 @@ Starting checkpoint: **15,685 B produced, 16,018 B returned, 0 B saved**. End-of
 
 ## Review limits
 
+Post-delivery design-hook findings and the narrowly scoped exceptions are documented in `HOOK_REVIEW.md`. No visual changes were made during that triage. Historical/generated documentation findings remain standing rather than being treated as new regressions.
+
 The rendered film and website are ready for owner review, not deployed. Subjective audio naturalness/pronunciation and physical iOS/Safari, Android and Firefox playback were not personally verified; browser automation used Chromium with responsive viewports. No real notifications were sent and no agent lifecycle was newly live-qualified. The requested 38-second target became 39.5 seconds to fit measured narration. The underlying Claude background completion issue remains outside scope.
