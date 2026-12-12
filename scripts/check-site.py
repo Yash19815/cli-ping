@@ -117,10 +117,27 @@ def main():
         if not target or not target.is_file():
             errors.append(f"index.html: missing social image {name}")
     for tag, attrs in home.tags:
-        if tag in ("script", "img", "link"):
+        if tag in ("script", "img", "link", "video", "source", "track"):
             value = attrs.get("src", attrs.get("href", ""))
             if urlsplit(value).netloc and not (tag == "link" and attrs.get("rel") == "canonical"):
                 errors.append(f"index.html: external runtime asset {value}")
+    sections = [a.get("id") for t, a in home.tags if t == "section"]
+    if sections[:3] != ["top", "launch-film", "integrations"]:
+        errors.append("index.html: launch film must follow the intact hero")
+    videos = [a for t, a in home.tags if t == "video" and a.get("id") == "launch-video"]
+    if len(videos) != 1:
+        errors.append("index.html: expected one launch video")
+    else:
+        video = videos[0]
+        if (video.get("preload") != "none" or "autoplay" in video
+                or not all(k in video for k in ("controls", "playsinline", "poster", "aria-label"))
+                or (video.get("width"), video.get("height")) != ("1920", "1080")):
+            errors.append("index.html: launch video must retain accessible, click-to-play 16:9 controls")
+    if not any(t == "track" and a.get("kind") == "captions" and a.get("srclang") == "en"
+               and a.get("src", "").endswith("captions.en.vtt") for t, a in home.tags):
+        errors.append("index.html: English launch captions missing")
+    if not {"launch-transcript", "hero-terminal", "interactive-demo"}.issubset(home.ids):
+        errors.append("index.html: transcript, hero or interactive demo missing")
     for required in ("guide/index.html", "search/search_index.json", "sitemap.xml", "robots.txt", "assets/social-preview.png"):
         if not (SITE / required).is_file():
             errors.append(f"missing site file: {required}")

@@ -1,0 +1,10 @@
+[
+  {"scene":"delegation","start":0.3,"end":3.65,"speed":0.94,"text":"You delegated the work. Brilliant.","tts":"You delegated the work. Brilliant."},
+  {"scene":"scroll","start":4.25,"end":8.65,"speed":1.0,"text":"Naturally, you reward yourself with a little scrolling.","tts":"Naturally, you reward yourself with a little scrolling."},
+  {"scene":"waiting","start":9.25,"end":13.7,"speed":1.0,"text":"Unfortunately, your AI delegated the waiting... back to you.","tts":"Unfortunately, your AI delegated the waiting... back to you."},
+  {"scene":"reveal","start":14.65,"end":17.4,"speed":0.94,"text":"Meet cli-ping.","tts":"Meet C L I ping."},
+  {"scene":"permission","start":18.3,"end":23.5,"speed":1.0,"text":"When your agent needs you, your phone lets you know.","tts":"When your agent needs you, your phone lets you know."},
+  {"scene":"freedom","start":24.3,"end":28.6,"speed":1.0,"text":"And when it's finished, you'll know that too.","tts":"And when it's finished, you'll know that too."},
+  {"scene":"benefits","start":29.04,"end":35.43,"speed":1.08,"text":"Zero extra AI tokens. Zero npm dependencies. Completely open source.","tts":"Zero extra AI tokens. Zero npm dependencies. Completely open source."},
+  {"scene":"outro","start":35.55,"end":39.3,"speed":1.1,"text":"Stop watching your terminal. Let your AI agent ping you.","tts":"Stop watching your terminal. Let your AI agent ping you."}
+]

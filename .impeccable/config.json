@@ -1,0 +1,80 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "brag-output/composition/assets/film.css"
+        ],
+        "createdAt": "2026-12-12T05:46:55.274Z",
+        "reason": "User confirmed reuse of existing website typography in the approved launch brief; Inter is the incumbent brand face."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "docs/assets/landing/landing.css"
+        ],
+        "createdAt": "2026-12-12T05:46:55.385Z",
+        "reason": "User confirmed preservation of existing website typography; the existing Inter font declaration is unchanged from main."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "brag-output/composition/assets/film.css"
+        ],
+        "createdAt": "2026-12-12T05:46:55.509Z",
+        "reason": "Agent raw-detector review: the matched border-left belongs to the original coffee steam curve, a literal cinematic illustration, not an accent tab on a card. Rendered coffee scene inspected."
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "overrides/landing.html"
+        ],
+        "createdAt": "2026-12-12T05:46:55.622Z",
+        "reason": "Agent review: external CSS defines 26px section headings versus 15px body at mobile and 36px headings at desktop. Twelve rendered viewport/theme cases inspected; static template finding misses the shared stylesheet."
+      },
+      {
+        "rule": "aphoristic-cadence",
+        "value": "*",
+        "files": [
+          "overrides/landing.html"
+        ],
+        "createdAt": "2026-12-12T05:46:55.742Z",
+        "reason": "User confirmed exact narration and taglines in the launch brief. The accessible transcript repeats those approved lines verbatim; pre-existing landing copy remains unchanged."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-12T05:48:57.396Z",
+        "reason": "Agent review: generated landing sections use existing padding-block 48px, increased at desktop. Rendered screenshots show the inset; static detector misses logical padding. Generated homepage only."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-12T05:48:57.499Z",
+        "reason": "User confirmed preservation of existing Inter brand typography. This generated homepage duplicates the reviewed source font choice."
+      },
+      {
+        "rule": "aphoristic-cadence",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-12T05:48:57.601Z",
+        "reason": "User confirmed exact launch narration and taglines and preservation of existing landing copy. This generated homepage duplicates the reviewed source copy."
+      }
+    ]
+  }
+}

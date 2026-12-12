@@ -1,0 +1,19 @@
+<template>
+<style>#root{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden}</style>
+<div id="root" data-composition-id="delegation" data-width="1920" data-height="1080"><div class="world" id="delegation-world"><div class="room" data-layout-ignore></div><div class="lamp" data-layout-ignore></div><div class="desk" data-layout-ignore></div><div class="plant" data-layout-ignore></div><div class="laptop" id="d-laptop"><div class="screen"><div class="terminal-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>claude-code — terminal</div><div class="terminal-copy"><p class="dim">Claude Code</p><div class="line"><span class="green">❯</span><span class="typed" id="d-typed" style="--type-length:30">Fix the bug and run the tests.</span><span class="caret" id="d-caret"></span></div><p class="dim" id="d-running">Inspecting the bug. Running tests…</p></div></div><div class="keyboard" data-layout-ignore><div class="keys"></div><div class="trackpad"></div></div></div><div class="hands" data-layout-ignore><svg id="d-left" viewBox="0 0 400 500" class="hand left"><path d="M125 500 72 267Q48 206 74 167L130 82Q141 64 155 76L138 135 185 60Q201 41 213 62L178 146 225 81Q241 65 251 84L219 164 257 125Q278 113 282 135L261 224 310 203Q342 197 345 221L308 304 336 500Z"/></svg><svg id="d-right" viewBox="0 0 400 500" class="hand right"><path d="M125 500 72 267Q48 206 74 167L130 82Q141 64 155 76L138 135 185 60Q201 41 213 62L178 146 225 81Q241 65 251 84L219 164 257 125Q278 113 282 135L261 224 310 203Q342 197 345 221L308 304 336 500Z"/></svg></div><div class="phone-rig" id="d-phone"><svg viewBox="0 0 400 500" class="phone-grip" data-layout-ignore><path d="M125 500 72 267Q48 206 74 167L130 82Q141 64 155 76L138 135 185 60Q201 41 213 62L178 146 225 81Q241 65 251 84L219 164 257 125Q278 113 282 135L261 224 310 203Q342 197 345 221L308 304 336 500Z"/></svg><div class="phone"><div class="phone-screen"><div class="phone-wallpaper" data-layout-ignore></div><div class="phone-meta" data-layout-ignore><span>14:02</span><span>5G</span></div><div class="island" data-layout-ignore></div><div class="lock-date" data-layout-ignore>Tuesday, today</div><div class="lock-clock">14:02</div><div class="phone-home" data-layout-ignore></div></div></div></div><div class="shot-label">THE WAITING GAME</div></div></div>
+<script>
+{
+const tl = gsap.timeline({paused:true});
+
+tl.fromTo('#d-typed',{'--type-progress':0},{'--type-progress':1,duration:1.4,ease:'steps(30)'},0.2);
+tl.fromTo('#d-running',{opacity:0},{opacity:1,duration:0.25},1.8);
+tl.to('#d-left',{y:8,duration:0.08,repeat:13,yoyo:true},0.2);
+tl.to('#d-right',{y:12,duration:0.11,repeat:9,yoyo:true},0.3);
+tl.to('#d-right',{x:300,y:140,rotation:18,duration:0.6,ease:'power2.inOut'},2);
+tl.to('#d-phone',{x:-180,y:-120,rotation:-9,duration:0.8,ease:'power3.inOut'},2.8);
+tl.to('#delegation-world',{scale:0.96,y:18,duration:0.7,ease:'power2.inOut'},2.9);
+tl.to('#d-caret',{opacity:0.15,duration:0.35,repeat:10,yoyo:true,ease:'steps(1)'},0);
+window.__timelines['delegation'] = tl;
+}
+</script>
+</template>

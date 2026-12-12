@@ -1,0 +1,15 @@
+<template>
+<style>#root{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden}</style>
+<div id="root" data-composition-id="outro" data-width="1920" data-height="1080"><div class="world" id="outro-world"><div class="product-ground" data-layout-ignore></div><div class="brand end-brand"><img src="assets/logo.svg" alt=""><span data-var-text="product">cli-ping</span></div><h1 class="end-head">Stop watching your terminal.<span>Let your AI agent ping you.</span></h1><div class="install-box"><span class="green">$</span><span class="typed" id="o-command" style="--type-length:12">npx cli-ping</span><span class="caret" id="o-caret"></span></div><div class="end-meta">Free · MIT licensed · Windows · macOS · Linux</div><div class="end-ring" id="o-ring" data-layout-ignore></div><div class="end-logo" data-layout-ignore></div><div class="end-url">github.com/Yash19815/cli-ping</div></div></div>
+<script>
+{
+const tl = gsap.timeline({paused:true});
+
+tl.fromTo('#o-command',{'--type-progress':0},{'--type-progress':1,duration:0.65,ease:'steps(12)'},0.1);
+tl.fromTo('#o-ring',{scale:0.6,opacity:0},{scale:1,opacity:1,duration:0.75,ease:'power3.out'},0);
+tl.to('#o-ring',{scale:1.5,opacity:0,duration:0.8,ease:'power2.out'},2.7);
+tl.to('#o-caret',{opacity:0.15,duration:0.35,repeat:7,yoyo:true,ease:'steps(1)'},0.8);
+window.__timelines['outro'] = tl;
+}
+</script>
+</template>

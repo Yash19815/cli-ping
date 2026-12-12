@@ -1,0 +1,20 @@
+<template>
+<style>#root{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden}</style>
+<div id="root" data-composition-id="freedom" data-width="1920" data-height="1080"><div class="world" id="freedom-world"><div class="room" data-layout-ignore></div><div class="lamp" data-layout-ignore></div><div class="desk" data-layout-ignore></div><div class="plant" data-layout-ignore></div><div class="laptop" id="f-laptop"><div class="screen"><div class="terminal-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>claude-code — terminal</div><div class="terminal-copy"><p class="green">Running the test suite…</p><p class="dim">✓ Bug fixed</p><p class="green" id="f-done">✓ Tests passed. Task completed.</p></div></div><div class="keyboard" data-layout-ignore><div class="keys"></div><div class="trackpad"></div></div></div><div class="coffee" id="f-coffee"><svg class="coffee-hand" viewBox="0 0 400 500" data-layout-ignore><path d="M125 500 72 267Q48 206 74 167L130 82Q141 64 155 76L138 135 185 60Q201 41 213 62L178 146 225 81Q241 65 251 84L219 164 257 125Q278 113 282 135L261 224 310 203Q342 197 345 221L308 304 336 500Z"/></svg><div class="coffee-handle" data-layout-ignore></div><div class="cup" data-layout-ignore></div><div class="coffee-surface" data-layout-ignore></div><div class="latte" data-layout-ignore></div><div class="steam" id="f-steam" data-layout-ignore></div></div><div class="phone-rig" id="f-phone"><svg viewBox="0 0 400 500" class="phone-grip" data-layout-ignore><path d="M125 500 72 267Q48 206 74 167L130 82Q141 64 155 76L138 135 185 60Q201 41 213 62L178 146 225 81Q241 65 251 84L219 164 257 125Q278 113 282 135L261 224 310 203Q342 197 345 221L308 304 336 500Z"/></svg><div class="phone"><div class="phone-screen"><div class="phone-wallpaper" data-layout-ignore></div><div class="phone-meta" data-layout-ignore><span>14:02</span><span>5G</span></div><div class="island" data-layout-ignore></div><div class="lock-date" data-layout-ignore>Tuesday, today</div><div class="lock-clock">14:02</div><div class="notification done" id="f-notification"><div class="notification-top"><span><i class="app"></i>ntfy</span><span>now</span></div><strong>Claude Code</strong><p>Task finished</p></div><div class="phone-home" data-layout-ignore></div></div></div></div><div class="shot-label">GO MAKE THAT COFFEE.</div><h1 class="shot-head">You have better things to watch.</h1><div class="scene-note">SIMULATED COMPLETION EVENT · PHONE NOTIFICATIONS VIA NTFY</div></div></div>
+<script>
+{
+const tl = gsap.timeline({paused:true});
+
+tl.set('#f-laptop',{x:-70,y:20,scale:0.63,opacity:0.28,rotationY:0});
+tl.set('#f-phone',{x:-135,y:-250,scale:1.07,rotation:4});
+tl.fromTo('#f-coffee',{x:-180,y:280,rotation:-6},{x:0,y:0,rotation:0,duration:1.05,ease:'power3.out'},0);
+tl.fromTo('#f-steam',{y:15,opacity:0},{y:-45,opacity:1,duration:1.8,ease:'power1.out'},0.6);
+tl.fromTo('#f-done',{opacity:0},{opacity:1,duration:0.25},1.8);
+tl.fromTo('#f-notification',{y:-70,opacity:0},{y:0,opacity:1,duration:0.55,ease:'power4.out'},2);
+tl.to('#f-coffee',{y:-45,rotation:-4,duration:0.6,ease:'power2.inOut'},3.5);
+tl.to('#f-coffee',{scale:3.5,x:350,y:-250,duration:0.55,ease:'power3.in'},4.45);
+
+window.__timelines['freedom'] = tl;
+}
+</script>
+</template>

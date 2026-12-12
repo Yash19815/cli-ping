@@ -1,0 +1,82 @@
+[
+  {
+    "scene": "delegation",
+    "start": 0.3,
+    "end": 3.65,
+    "speed": 0.94,
+    "text": "You delegated the work. Brilliant.",
+    "tts": "You delegated the work. Brilliant.",
+    "duration": 2.474666666666667,
+    "audio_end": 2.7746666666666666
+  },
+  {
+    "scene": "scroll",
+    "start": 4.25,
+    "end": 8.65,
+    "speed": 1.0,
+    "text": "Naturally, you reward yourself with a little scrolling.",
+    "tts": "Naturally, you reward yourself with a little scrolling.",
+    "duration": 3.136,
+    "audio_end": 7.386
+  },
+  {
+    "scene": "waiting",
+    "start": 9.25,
+    "end": 13.7,
+    "speed": 1.0,
+    "text": "Unfortunately, your AI delegated the waiting... back to you.",
+    "tts": "Unfortunately, your AI delegated the waiting... back to you.",
+    "duration": 4.096,
+    "audio_end": 13.346
+  },
+  {
+    "scene": "reveal",
+    "start": 14.65,
+    "end": 17.4,
+    "speed": 0.94,
+    "text": "Meet cli-ping.",
+    "tts": "Meet C L I ping.",
+    "duration": 1.728,
+    "audio_end": 16.378
+  },
+  {
+    "scene": "permission",
+    "start": 18.3,
+    "end": 23.5,
+    "speed": 1.0,
+    "text": "When your agent needs you, your phone lets you know.",
+    "tts": "When your agent needs you, your phone lets you know.",
+    "duration": 3.029333333333333,
+    "audio_end": 21.329333333333334
+  },
+  {
+    "scene": "freedom",
+    "start": 24.3,
+    "end": 28.6,
+    "speed": 1.0,
+    "text": "And when it's finished, you'll know that too.",
+    "tts": "And when it's finished, you'll know that too.",
+    "duration": 2.3466666666666667,
+    "audio_end": 26.64666666666667
+  },
+  {
+    "scene": "benefits",
+    "start": 29.04,
+    "end": 35.43,
+    "speed": 1.08,
+    "text": "Zero extra AI tokens. Zero npm dependencies. Completely open source.",
+    "tts": "Zero extra AI tokens. Zero npm dependencies. Completely open source.",
+    "duration": 6.336,
+    "audio_end": 35.376
+  },
+  {
+    "scene": "outro",
+    "start": 35.55,
+    "end": 39.3,
+    "speed": 1.1,
+    "text": "Stop watching your terminal. Let your AI agent ping you.",
+    "tts": "Stop watching your terminal. Let your AI agent ping you.",
+    "duration": 3.562666666666667,
+    "audio_end": 39.11266666666666
+  }
+]

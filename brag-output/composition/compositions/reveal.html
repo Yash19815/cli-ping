@@ -1,0 +1,38 @@
+<template>
+<style>#root{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden}</style>
+<div id="root" data-composition-id="reveal" data-width="1920" data-height="1080"><div class="world" id="reveal-world"><div class="product-ground" data-layout-ignore></div><div class="orbit" id="r-orbit" data-layout-ignore></div><div class="pulse" id="r-pulse" data-layout-ignore></div><div class="reveal-kicker" id="r-kicker">YOUR ATTENTION, RETURNED.</div><div class="brand reveal-brand" id="r-brand"><img src="assets/logo.svg" alt=""><span data-var-text="product">cli-ping</span></div><div class="reveal-subtitle" id="r-subtitle">Your agent works. You get on with life.</div></div></div>
+<script>
+{
+const tl = gsap.timeline({paused:true});
+
+tl.fromTo('#r-pulse',{scale:0.1,opacity:1},{scale:35,opacity:0,duration:0.8,ease:'power3.out'},0);
+tl.fromTo('#r-orbit',{scale:0.25,opacity:0},{scale:1.4,opacity:0.8,duration:1.2,ease:'power3.out'},0.1);
+tl.fromTo('#r-brand',{opacity:0,scale:0.86},{opacity:1,scale:1,duration:0.7,ease:'expo.out'},0.45);
+tl.fromTo('#r-kicker',{opacity:0},{opacity:1,duration:0.3},0.5);
+tl.fromTo('#r-subtitle',{opacity:0,y:12},{opacity:1,y:0,duration:0.5,ease:'power3.out'},1.2);
+tl.to('#r-orbit',{scale:2.5,opacity:0,duration:0.7,ease:'power3.in'},3.3);
+
+tl.to('#r-orbit',{'--audio-glow':20.137,duration:0.2,ease:'none'},0.000);
+tl.to('#r-orbit',{'--audio-glow':15.406,duration:0.2,ease:'none'},0.200);
+tl.to('#r-orbit',{'--audio-glow':15.934,duration:0.2,ease:'none'},0.400);
+tl.to('#r-orbit',{'--audio-glow':15.071,duration:0.2,ease:'none'},0.600);
+tl.to('#r-orbit',{'--audio-glow':13.416,duration:0.2,ease:'none'},0.800);
+tl.to('#r-orbit',{'--audio-glow':13.357,duration:0.2,ease:'none'},1.000);
+tl.to('#r-orbit',{'--audio-glow':13.460,duration:0.2,ease:'none'},1.200);
+tl.to('#r-orbit',{'--audio-glow':13.553,duration:0.2,ease:'none'},1.400);
+tl.to('#r-orbit',{'--audio-glow':13.384,duration:0.2,ease:'none'},1.600);
+tl.to('#r-orbit',{'--audio-glow':13.422,duration:0.2,ease:'none'},1.800);
+tl.to('#r-orbit',{'--audio-glow':13.751,duration:0.2,ease:'none'},2.000);
+tl.to('#r-orbit',{'--audio-glow':13.528,duration:0.2,ease:'none'},2.200);
+tl.to('#r-orbit',{'--audio-glow':13.837,duration:0.2,ease:'none'},2.400);
+tl.to('#r-orbit',{'--audio-glow':17.814,duration:0.2,ease:'none'},2.600);
+tl.to('#r-orbit',{'--audio-glow':16.319,duration:0.2,ease:'none'},2.800);
+tl.to('#r-orbit',{'--audio-glow':15.715,duration:0.2,ease:'none'},3.000);
+tl.to('#r-orbit',{'--audio-glow':16.553,duration:0.2,ease:'none'},3.200);
+tl.to('#r-orbit',{'--audio-glow':15.530,duration:0.2,ease:'none'},3.400);
+tl.to('#r-orbit',{'--audio-glow':14.196,duration:0.2,ease:'none'},3.600);
+tl.to('#r-orbit',{'--audio-glow':16.260,duration:0.2,ease:'none'},3.800);
+window.__timelines['reveal'] = tl;
+}
+</script>
+</template>

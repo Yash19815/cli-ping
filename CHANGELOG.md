@@ -2,6 +2,11 @@
 
 All notable changes to cli-ping are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] — Unreleased
+
+- 🎨 UI: Add The Waiting Game launch commercial directly below the landing-page hero, with local click-to-play video, captions, transcript and responsive native controls. Preserve the existing demonstrations and installation flow.
+- 📚 Documentation: Retain the editable full Brag/Hyperframes production, original sound design, asset licences and reproduction instructions separately from the npm package.
+
 ## [2.0.0] — 2026-12-11
 
 ### ⚠ Breaking

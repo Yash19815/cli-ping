@@ -89,6 +89,36 @@
     </div>
   </section>
 
+  <section class="section secondary launch-section" id="launch-film" aria-labelledby="launch-title">
+    <div class="container">
+      <div class="section-heading"><p class="eyebrow">The Waiting Game</p><h2 id="launch-title">Your AI agent shouldn't need a babysitter.</h2><p>See how cli-ping keeps you informed without keeping you glued to your terminal.</p></div>
+      <figure class="launch-film">
+        <div class="launch-player">
+          <video id="launch-video" width="1920" height="1080" controls playsinline preload="none" poster="{{ 'assets/launch/poster.webp' | url }}" tabindex="0" aria-label="The Waiting Game: cli-ping launch film" aria-describedby="launch-video-note">
+            <source src="{{ 'assets/launch/the-waiting-game.webm' | url }}" type="video/webm">
+            <source src="{{ 'assets/launch/the-waiting-game.mp4' | url }}" type="video/mp4">
+            <track kind="captions" src="{{ 'assets/launch/captions.en.vtt' | url }}" srclang="en" label="English" default>
+            <p>Your browser cannot play this video. <a href="{{ 'assets/launch/the-waiting-game.mp4' | url }}">Download the MP4</a> or <a href="#launch-transcript">read the transcript</a>.</p>
+          </video>
+          <button class="launch-play" id="launch-play" type="button" aria-label="Play The Waiting Game, a 39-second film with sound" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 12 8-12 8Z" fill="currentColor"/></svg><span>Watch the film<small>39 seconds · Sound on</small></span></button>
+        </div>
+        <figcaption id="launch-video-note">39.5 seconds · English captions available. <a href="{{ 'assets/launch/the-waiting-game.mp4' | url }}" download>Download MP4</a> · <a href="{{ 'assets/launch/transcript.txt' | url }}">Text transcript</a></figcaption>
+      </figure>
+      <details class="launch-transcript" id="launch-transcript"><summary>Read the transcript and scene descriptions</summary>
+        <div>
+          <p><strong>00:00 — Delegation.</strong> First-person hands type “Fix the bug and run the tests.” into an AI agent's terminal, then pick up a phone.</p><p>“You delegated the work. Brilliant.”</p>
+          <p><strong>00:04 — The rabbit hole.</strong> Original cat, rock and duck illustrations scroll past on the phone. A clock jumps forward nine minutes. The agent waits in the background.</p><p>“Naturally, you reward yourself with a little scrolling.”</p>
+          <p><strong>00:09 — The realization.</strong> The terminal shows “Allow this command? [y/n]” and “Waiting for approval...”. No tests have run during the wait.</p><p>“Unfortunately, your AI delegated the waiting... back to you.”</p>
+          <p><strong>00:14 — Product reveal.</strong> A green signal reveals the cli-ping wordmark.</p><p>“Meet cli-ping.” (Pronounced “C-L-I ping.”)</p>
+          <p><strong>00:18 — Permission notification.</strong> A simulated supported event travels through ntfy to an amber phone notification: “Claude Code — Needs your input”. The developer returns to the terminal and approves there. The agent resumes.</p><p>“When your agent needs you, your phone lets you know.”</p>
+          <p><strong>00:24 — Freedom.</strong> The developer lifts a coffee cup while the agent works. A green notification reads “Claude Code — Task finished”.</p><p>“And when it's finished, you'll know that too.”</p>
+          <p><strong>00:29 — Benefits.</strong> Zero extra AI tokens. Zero npm dependencies. Free and open source. Eight adapter names appear, with a note that events and live qualification vary by agent.</p><p>“Zero extra AI tokens. Zero npm dependencies. Completely open source.”</p>
+          <p><strong>00:35.5 — Get started.</strong> The cli-ping wordmark and <code>npx cli-ping</code> appear. Free · MIT licensed · Windows · macOS · Linux.</p><p>“Stop watching your terminal. Let your AI agent ping you.”</p>
+        </div>
+      </details>
+    </div>
+  </section>
+
   <section class="section secondary" id="integrations" aria-labelledby="integrations-title">
     <div class="container">
       <div class="section-heading"><h2 id="integrations-title">Your favorite coding agents.<br>One notification layer.</h2><p>One setup for your AI-assisted workflow. Events and qualification vary by agent.</p></div>

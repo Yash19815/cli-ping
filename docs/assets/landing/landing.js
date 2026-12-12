@@ -77,4 +77,20 @@
     document.getElementById("preview-title").textContent = title;
     document.getElementById("preview-body").textContent = body;
   }));
+  const launchVideo = document.getElementById("launch-video");
+  const launchPlay = document.getElementById("launch-play");
+  if (launchVideo && launchPlay) {
+    launchPlay.hidden = false;
+    launchPlay.addEventListener("click", async () => {
+      launchPlay.disabled = true;
+      try { await launchVideo.play(); }
+      catch { launchPlay.hidden = true; launchVideo.focus(); }
+      finally { launchPlay.disabled = false; }
+    });
+    launchVideo.addEventListener("play", () => {
+      launchPlay.hidden = true;
+      launchVideo.focus({ preventScroll: true });
+    });
+    launchVideo.addEventListener("ended", () => { launchPlay.hidden = false; });
+  }
 })();

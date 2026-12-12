@@ -1,0 +1,4 @@
+You delegated the work. Your agent delegated the waiting. Stop watching your terminal with cli-ping.
+
+npx cli-ping
+https://yash19815.github.io/cli-ping/
