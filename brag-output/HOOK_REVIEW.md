@@ -1,8 +1,15 @@
 # Post-delivery design-hook triage
 
+**Historical triage:** each exception below records its own evidence and scope. Later landing-page fixes do not change what this delivery review observed.
+
+<details markdown="1">
+<summary>Original background, scope, and supporting context</summary>
+
 The stop-hook findings were reviewed against the approved brief, `67afe00`, existing styles, rendered screenshots and raw targeted detector output. No visual or product-code change was warranted. The user explicitly required existing fonts, product identity, copy and historical security/qualification evidence to be preserved.
 
 Narrow, file-scoped `ignore-value` entries were persisted through the installed Impeccable CLI in `.impeccable/config.json`. No `ignore-file`, `ignore-rule`, hook disable, global configuration change or manual config edit was used.
+
+</details>
 
 | File / finding | Disposition and evidence |
 | --- | --- |

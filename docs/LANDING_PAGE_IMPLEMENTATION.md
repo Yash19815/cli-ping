@@ -1,8 +1,19 @@
 # Landing page implementation
 
+| Need | Reference |
+|---|---|
+| Understand the site | Architecture and changed files |
+| Build and inspect locally | [Local preview](#local-preview) |
+| Review original delivery | Dated verification and known limitations |
+
+**Historical implementation report:** prototype versions, deployment state and validation counts below describe the original session. Current source and [release record](TARGETED_REMEDIATION.md) take precedence.
+
 Date: December 11, 2026. Accepted core: `821a95ab15b0cc107f7f859ca6709ab715363f90`. Branch: `feat/production-readiness`.
 
 ## Design and reference fidelity
+
+<details markdown="1">
+<summary>Original design choices, deviations, assets, and hashes</summary>
 
 Both original `reference/` HTML exports were inspected and rendered locally at their intended 1440px and 390px widths. The directory contains no separate image exports. Original files remain unchanged, verified by SHA-256.
 
@@ -19,7 +30,12 @@ Intentional deviations:
 - Kept privacy/community information on mobile, native FAQ disclosures and a complete footer. These are more complete than the shortened mobile export.
 - Reused `assets/social-preview.png` byte-for-byte in `docs/assets/social-preview.png`. Original image SHA-256: `6ae0d70fca09c799104d9aba68a62e19e2863123d2f0e49996b5c4b9464b3e76`.
 
+</details>
+
 ## Architecture and changed files
+
+<details markdown="1">
+<summary>Complete file-by-file implementation map</summary>
 
 - `mkdocs.yml`: selects `overrides/`, disables external theme fonts, adds the getting-started/remediation navigation entries and excludes this report from publication.
 - `overrides/landing.html`: single landing template, shared sections, semantic structure and deployment-derived canonical/Open Graph/social metadata. Only `docs/index.md` selects it; documentation retains Material navigation and search.
@@ -33,7 +49,12 @@ Intentional deviations:
 
 All asset/navigation URLs work under `/cli-ping/`. No frontend framework, package dependency, build pipeline, custom domain or administrative setting was added.
 
+</details>
+
 ## Verification
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 Windows; Python **3.15.2**, Node **26.2.0**, npm **12.2.1**. Installed the unchanged requirements using `--require-hashes --only-binary=:all:`: MkDocs **1.6.1**, Material **9.8.2**. CI retains Python **3.13**.
 
@@ -67,6 +88,8 @@ These are local simulated scores, not production measurements or WCAG certificat
 
 Local screenshots are retained under ignored `.playwright-mcp/`: `reference-desktop-top.png`, `reference-mobile-top.png`, `landing-{width}-{theme}.png` for all 12 combinations, and documentation search, no-JavaScript and forced-colors captures. Lighthouse JSON reports are in `.venv/lighthouse-{mobile,desktop}-final.json`. These local artifacts are neither committed nor published.
 
+</details>
+
 ## Package and accepted-core isolation
 
 Compared actual tarballs from a `git archive` of `821a95a` and the final working tree. Both inventories contain exactly the same **26 paths**, with no additions or removals. Only **README.md** (website/preview paragraph) and **CHANGELOG.md** (landing-page entry) differ in bytes. Every other packaged file has the same SHA-256. Baseline: **59,791 packed / 188,111 unpacked bytes**; website change: **60,030 packed / 188,686 unpacked bytes**. The package is not byte-identical because those two documents changed.
@@ -75,12 +98,17 @@ The existing `package.json` allowlist already excludes `docs/`, `overrides/`, `r
 
 ## Remaining limitations and deployment
 
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
+
 - Real devices, NVDA/other screen readers, native OS high contrast, native browser zoom and non-Chromium browsers were not tested.
 - GitHub Pages deployment is still restricted to main. This branch does not deploy. No Pages/admin setting, release tag, npm publication or PR readiness change is authorized or performed. PR #6 must remain open and draft.
 - At report authoring, remote CI for this website commit has not run yet. The pushed commit's Pages build and existing CI are the final remote gates; check PR #6 for their actual status.
 - Public npm web access is bot-restricted on this host. Existing Material documentation may request GitHub's unavailable `releases/latest` API (404); search and navigation still pass. The custom landing makes no external runtime requests.
 - Project-level `/cli-ping/robots.txt` cannot control the account host's root `/robots.txt`. Crawling remains allowed by default; no account-level settings were changed.
 - Product qualification and unresolved upstream ntfy risks remain exactly those of the accepted baseline. The landing documents them rather than changing or accepting them.
+
+</details>
 
 ## Local preview
 

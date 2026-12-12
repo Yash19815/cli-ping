@@ -4,6 +4,21 @@
 
 # cli-ping
 
+Phone notifications when your AI coding agent finishes or needs your attention. Zero npm dependencies and zero extra model tokens.
+
+| Need | Start here |
+|---|---|
+| Install | Node.js 20+, the ntfy phone app, then `npx cli-ping` |
+| Run this checkout | `node bin/cli-ping.mjs`; no npm dependency installation is needed |
+| Diagnose | `cli-ping --doctor`; then [troubleshooting](#troubleshooting) |
+| Tune notifications | [Configuration](docs/CONFIGURATION.md) and [privacy](docs/PRIVACY.md) |
+| Develop or release | [Contributing](CONTRIBUTING.md) and [release checklist](docs/RELEASE_CHECKLIST.md) |
+
+**Deployment limit:** managed Docker is loopback-only; phones need public ntfy.sh or a separately secured reachable server. [Recorded restrictions and owner decision](docs/TARGETED_REMEDIATION.md).
+
+<details markdown="1">
+<summary>Features, badges, privacy, and setup safety</summary>
+
 **Stop watching your terminal.** cli-ping sends a push notification to your phone when Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor, Qoder, OpenCode or Pi finishes a task or is waiting for your approval.
 
 [![npm version](https://img.shields.io/npm/v/cli-ping)](https://www.npmjs.com/package/cli-ping)
@@ -25,6 +40,8 @@ npx cli-ping
 - **Your server or ntfy.sh.** cli-ping works with public [ntfy.sh](https://ntfy.sh), any self-hosted ntfy server, or a local Docker container that the wizard can set up for you. Notifications reach Android and iOS.
 - **Safe to try.** Agent config files are backed up (`*.cli-ping.bak`, the most recent pre-edit copy) and replaced atomically; if a later file in the same run fails, earlier ones are restored unless you changed them meanwhile. `--dry-run` shows the changes first. `cli-ping --uninstall` removes the hooks and `~/.cli-ping`; it keeps the backups and any Docker container and volumes, and reports any hook it could not remove.
 
+</details>
+
 ## How it works
 
 ```mermaid
@@ -36,7 +53,7 @@ flowchart LR
 
 1. The setup wizard detects the agents you have installed. It then adds one hook entry per event to each agent's own config file and leaves your other settings alone.
 2. When you submit a prompt, the hook records a start time. When the agent stops, asks a question or hits an error, the hook decides whether to notify you. It checks minimum duration, quiet hours, per-agent switches and duplicates, then posts one short message to ntfy.
-3. The hook always exits `0`. Delivery waits at most `timeoutMs` per attempt (5 s by default, 15 s maximum) plus process start-up, so an unreachable server can delay the agent's next step by that much. It never makes the agent fail.
+3. The hook always exits `0`. One `timeoutMs` budget covers the notification and all retries (5 s by default, 15 s maximum), plus process start-up. An unreachable server can delay the next step within that bound; delivery failure never makes the agent fail.
 
 ## Quick start
 
@@ -55,6 +72,9 @@ npx cli-ping --dry-run        # show every file that would change, write nothing
 
 ## Supported agents
 
+<details markdown="1">
+<summary>All supported adapters, config paths, and qualification limits</summary>
+
 | Agent | Done | Needs input / permission | Error | Config cli-ping edits |
 |---|---|---|---|---|
 | Claude Code | ✓ | ✓ | ✓ | `~/.claude/settings.json` |
@@ -68,6 +88,8 @@ npx cli-ping --dry-run        # show every file that would change, write nothing
 | **Anything else** | ✓ | ✓ | ✓ | [`cli-ping notify`](docs/INTEGRATIONS.md) |
 
 Each integration follows published documentation or source and has simulated-payload tests. The owner verified Claude Code and Codex completion, Codex hook trust, and iPhone delivery through public ntfy.sh on the existing installation. OpenCode passed implementation-side live qualification (14/14 on V1 1.3.17 and 1.19.6, V2 2.4.5 and 2.5.0), Windows only, with a local stub model. OpenCode delivery is best effort and bounded: process-tree termination can win a scheduling race before the sender escapes. Gemini, Copilot, Cursor, Qoder and Pi have no live lifecycle qualification. Detection alone does not verify hooks. Codex requires trusting new or changed hooks in `/hooks`. See [AGENT_COMPATIBILITY.md](docs/AGENT_COMPATIBILITY.md) for evidence levels and configuration paths.
+
+</details>
 
 ## What your phone receives
 
@@ -96,6 +118,9 @@ Change the level with `cli-ping config set privacy standard`. Secrets in `detail
 
 ## Self-hosting ntfy
 
+<details markdown="1">
+<summary>Docker behavior, consent, authentication, and mandatory restrictions</summary>
+
 Choose *Self-hosted → Start a local Docker container* in the wizard. cli-ping does the following:
 
 - uses the official `binwiederhier/ntfy` image, pinned by version and digest
@@ -107,6 +132,8 @@ Choose *Self-hosted → Start a local Docker container* in the wizard. cli-ping 
 - offers access control (deny anonymous access plus a token) and iOS instant-delivery relaying, each opt-in
 
 The pinned image still has six unique dependency CVEs (eight UNKNOWN scan entries per architecture). No patched official image was found on December 11, 2026. Loopback limits exposure but does not fix the vulnerabilities. Do not forward this managed container publicly. External servers require a patched build or an explicitly approved restricted deployment with deny-anonymous authentication, trusted clients, HTTPS, firewall rules and resource limits. Proxy/relay responses remain an outbound attack surface. The repository owner explicitly approved this restricted deployment risk on December 11, 2026. All documented restrictions remain mandatory. Phones cannot directly reach this computer's loopback URL. See [targeted remediation](docs/TARGETED_REMEDIATION.md).
+
+</details>
 
 ## Troubleshooting
 
@@ -126,3 +153,16 @@ Start with `cli-ping --doctor`. Common causes:
 - [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Architecture and audit notes](docs/AUDIT.md)
 
 MIT © Yash Gedia
+
+## Superseded wording
+
+<details markdown="1">
+<summary>Earlier wording retained for history; use the corrected guidance above</summary>
+
+These excerpts are historical and do not describe current behavior.
+
+````text
+3. The hook always exits `0`. Delivery waits at most `timeoutMs` per attempt (5 s by default, 15 s maximum) plus process start-up, so an unreachable server can delay the agent's next step by that much. It never makes the agent fail.
+````
+
+</details>

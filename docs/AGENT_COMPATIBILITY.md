@@ -1,5 +1,16 @@
 # Agent compatibility
 
+| Evidence | Scope |
+|---|---|
+| Owner observations | Claude and Codex completion, Codex hook trust, public ntfy.sh iPhone delivery |
+| OpenCode live runs | Windows, local stub model, four recorded versions; best-effort delivery |
+| Other five integrations | Mock coverage, without live lifecycle qualification |
+
+**Do not infer support from detection.** Permission delivery, fresh-install coverage and self-hosted iPhone delivery have separate limits below.
+
+<details markdown="1">
+<summary>Background, original context, and recorded status</summary>
+
 > **Live results 2026-12-10** ([EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md)).
 >
 > OpenCode is **LIVE PASS (stub model)** on V1 1.3.17 and 1.19.6 and on V2 2.4.5 and 2.5.0:
@@ -11,6 +22,8 @@
 > Owner-verified on the existing installation: Claude Code completion, Codex completion and hook trust prompt, and physical iPhone delivery through public ntfy.sh. These are not independent fresh-install tests. Permission-request delivery and self-hosted iPhone delivery remain unconfirmed. Gemini and Copilot are detected, but neither has live lifecycle evidence. Cursor, Qoder and Pi also lack live lifecycle qualification.
 
 The hook registrations below were checked against upstream documentation on **2026-12-07**; OpenCode, Codex, Pi and the config-dir overrides were rechecked against upstream source and docs on **2026-12-09** during the independent-audit remediation ([AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md)). Agents change their hook APIs often. If an agent behaves differently from this table, please open an issue that includes the agent version.
+
+</details>
 
 ## Verification levels
 
@@ -24,6 +37,9 @@ The hook registrations below were checked against upstream documentation on **20
 Live evidence covers the owner observations above and implementation-side Windows OpenCode stub-model runs. Other capabilities in this table describe registered hooks and mock coverage, not live certification. `docs/RELEASE_CHECKLIST.md` contains a manual check per agent.
 
 ## Capability matrix
+
+<details markdown="1">
+<summary>Complete event and evidence matrix</summary>
 
 ✓ = supported and wired · — = the agent offers no suitable event · ◐ = partial, see notes
 
@@ -55,7 +71,12 @@ Claude Code offers `async: true`, but async hooks are killed in non-interactive 
 
 **Model-context pollution.** Claude Code, Codex and Qoder append plain stdout from `UserPromptSubmit` to the model context, so the runtime never writes to stdout. Agents that require JSON on stdout (Codex, Gemini, Copilot and Cursor) get the flag `--json-stdout`, and the runtime prints exactly `{}`.
 
+</details>
+
 ## Per-agent notes
+
+<details markdown="1">
+<summary>Agent-specific events, paths, source links, and limitations</summary>
 
 ### Claude Code — <https://code.claude.com/docs/en/hooks>
 
@@ -111,6 +132,8 @@ Claude Code offers `async: true`, but async hooks are killed in non-interactive 
 
 - The file is `$PI_CODING_AGENT_DIR/extensions/cli-ping.js`, by default `~/.pi/agent/extensions/cli-ping.js` (managed file, as with OpenCode). A leading `~` in the variable is expanded, as Pi itself does.
 - `agent_start` can repeat on retries, so it is sent with `preserve_existing` and the first start time is kept. `agent_settled` marks the final end of a turn.
+
+</details>
 
 ## Session isolation limits
 

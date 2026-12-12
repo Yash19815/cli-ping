@@ -83,6 +83,107 @@
         ],
         "createdAt": "2026-12-12T09:31:13.516Z",
         "reason": "Agent review: generated landing-page count includes literal CLI --flags and timestamped film transcript separators; these domain-specific strings must remain intact."
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "site/AGENT_COMPATIBILITY/index.html",
+          "site/AUDIT_REMEDIATION/index.html",
+          "site/CONFIGURATION/index.html",
+          "site/DEMO/index.html",
+          "site/EXTERNAL_QUALIFICATION_REPORT/index.html",
+          "site/FINAL_VALIDATION_REPORT/index.html",
+          "site/INTEGRATIONS/index.html",
+          "site/MAINTAINER_SETUP/index.html",
+          "site/PERFORMANCE_REPORT/index.html",
+          "site/PRIVACY/index.html",
+          "site/RELEASE_CHECKLIST/index.html",
+          "site/REQUALIFICATION_HANDOFF/index.html",
+          "site/SECURITY_REPORT/index.html",
+          "site/TARGETED_REMEDIATION/index.html",
+          "site/guide/index.html"
+        ],
+        "createdAt": "2026-12-12T09:57:49.188Z",
+        "reason": "Agent rendered review: all 15 documentation pages use a 20px root. Tables, skip links and footer labels render at 12.8px, repository labels at 13px. Expanded-page text-node inspection found no non-code functional text below 11px. Static scan resolves rem against 16px."
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "site/AGENT_COMPATIBILITY/index.html",
+          "site/AUDIT_REMEDIATION/index.html",
+          "site/CONFIGURATION/index.html",
+          "site/DEMO/index.html",
+          "site/EXTERNAL_QUALIFICATION_REPORT/index.html",
+          "site/FINAL_VALIDATION_REPORT/index.html",
+          "site/INTEGRATIONS/index.html",
+          "site/MAINTAINER_SETUP/index.html",
+          "site/PERFORMANCE_REPORT/index.html",
+          "site/PRIVACY/index.html",
+          "site/RELEASE_CHECKLIST/index.html",
+          "site/REQUALIFICATION_HANDOFF/index.html",
+          "site/SECURITY_REPORT/index.html",
+          "site/TARGETED_REMEDIATION/index.html",
+          "site/guide/index.html"
+        ],
+        "createdAt": "2026-12-12T09:57:49.301Z",
+        "reason": "Agent rendered review: shared MkDocs theme uses a 20px root, with 16px paragraphs and 12.8px table text. Static 10.24px estimates use the wrong 16px root. Source documentation and user-preserved evidence remain unchanged."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/AGENT_COMPATIBILITY/index.html",
+          "site/AUDIT_REMEDIATION/index.html",
+          "site/CONFIGURATION/index.html",
+          "site/DEMO/index.html",
+          "site/EXTERNAL_QUALIFICATION_REPORT/index.html",
+          "site/FINAL_VALIDATION_REPORT/index.html",
+          "site/INTEGRATIONS/index.html",
+          "site/MAINTAINER_SETUP/index.html",
+          "site/PERFORMANCE_REPORT/index.html",
+          "site/PRIVACY/index.html",
+          "site/RELEASE_CHECKLIST/index.html",
+          "site/REQUALIFICATION_HANDOFF/index.html",
+          "site/SECURITY_REPORT/index.html",
+          "site/TARGETED_REMEDIATION/index.html",
+          "site/guide/index.html"
+        ],
+        "createdAt": "2026-12-12T09:57:49.402Z",
+        "reason": "Agent rendered review: the shared search scroll wrapper intentionally delegates spacing to children. Search metadata has 44px left and 16px right padding; result article/title/teaser wrappers provide their own spacing. No text touches the visible search boundary."
+      },
+      {
+        "rule": "em-dash-overuse",
+        "value": "*",
+        "files": [
+          "site/AGENT_COMPATIBILITY/index.html",
+          "site/CONFIGURATION/index.html",
+          "site/DEMO/index.html",
+          "site/INTEGRATIONS/index.html",
+          "site/guide/index.html"
+        ],
+        "createdAt": "2026-12-12T09:57:49.496Z",
+        "reason": "Agent review: matched pages contain literal CLI --flags and technical event names alongside retained historical documentation. These domain-specific strings and their information must remain intact under the documentation-preservation request."
+      },
+      {
+        "rule": "aphoristic-cadence",
+        "value": "*",
+        "files": [
+          "site/REQUALIFICATION_HANDOFF/index.html",
+          "site/TARGETED_REMEDIATION/index.html"
+        ],
+        "createdAt": "2026-12-12T09:57:49.584Z",
+        "reason": "Agent review: matched sentences describe factual independent-review limits and security-alert disposition, including No coding agent was run live and No security alert was dismissed. These are required evidence boundaries, not decorative slogans."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "site/assets/landing/landing.css"
+        ],
+        "createdAt": "2026-12-12T09:57:49.677Z",
+        "reason": "Agent review: generated landing CSS is byte-identical to incumbent source, which already has a file-scoped Inter exception. Documentation refresh preserves the existing project typography."
       }
     ]
   }

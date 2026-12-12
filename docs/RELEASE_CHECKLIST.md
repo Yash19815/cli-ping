@@ -1,5 +1,17 @@
 # Release checklist
 
+| Gate | Requirement |
+|---|---|
+| Prepare | Matching SemVer tag/package version, dated changelog, approved commit on `main` |
+| Verify | Tests, coverage, package checks; pack one tarball |
+| Publish | Protected `npm` environment, trusted OIDC publishing, same verified artifact |
+| Recover | Re-run only when the existing registry tarball is identical |
+
+**Recorded completion:** 2.0.0 publication and provenance succeeded on December 11, 2026. Earlier status tables remain historical. Deployment restrictions and unqualified integrations still apply; see [current recorded decision](TARGETED_REMEDIATION.md).
+
+<details markdown="1">
+<summary>Background, original context, and recorded status</summary>
+
 > **Current release status: December 11, 2026.**
 >
 > This update supersedes historical status statements below.
@@ -19,7 +31,6 @@
 > - npm latest is 2.0.0; registry integrity matches the verified release tarball.
 > - All release preparation changes must pass through a pull request.
 > - OIDC publication succeeded in workflow 48735041486. SLSA v1 provenance metadata is present, and isolated Windows npx execution returned 2.0.0.
-
 
 > **Update 2026-12-10.** The rows in the status table below were recorded earlier and are kept as recorded; this note supersedes them:
 > - The `npm` environment (reviewer, `v*.*.*` tags) and the npm trusted publisher are configured (environment verified read-only; the trusted publisher can only be checked on npmjs.com), but they have never published.
@@ -42,6 +53,8 @@ Releases are cut by pushing a `vX.Y.Z` (or `vX.Y.Z-pre.N`) tag on a commit that 
 **Validation of the workflow itself.** CI runs a pinned, checksum-verified `actionlint` on every PR, and `test/release.test.mjs` tests the release gates and rejects plain YAML scalars that contain `: `. A green PR check is not a release rehearsal: the publish path itself has not run (nothing has been published to test it).
 
 Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](MAINTAINER_SETUP.md).
+
+</details>
 
 ## 2.0.0 status
 
@@ -99,6 +112,9 @@ Copy the completed rows into the *Level* column of [AGENT_COMPATIBILITY.md](AGEN
 
 ## Distribution channels
 
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
+
 | Channel | Evaluation | Recommendation |
 |---|---|---|
 | **npm / npx** | Already the primary channel. Works on every OS that has Node 20+ and needs no extra packaging. Trusted publishing adds provenance. | Keep as the primary channel. |
@@ -107,3 +123,5 @@ Copy the completed rows into the *Level* column of [AGENT_COMPATIBILITY.md](AGEN
 | **WinGet** | Expects an installer or a portable executable. A Node script package would need a Node single-executable build (SEA) per architecture, plus code signing to avoid SmartScreen warnings. | Not recommended until there is a reason to ship a standalone binary. |
 
 None of these channels removes the dependency on Node.js, which is required in any case to run the hook runtime.
+
+</details>

@@ -1,5 +1,15 @@
 # Contributing to cli-ping
 
+| Task | Command or reference |
+|---|---|
+| Test | `npm test` |
+| Check coverage | `npm run coverage` |
+| Check distributable | `npm run check:package` |
+| Add an adapter | [Adapter steps](#adding-or-updating-an-agent-adapter) |
+| Publish | [Maintainer release process](docs/RELEASE_CHECKLIST.md) |
+
+**Isolation:** `CLI_PING_HOME` alone does not isolate agent settings. Use the complete scratch-home example below.
+
 Thanks for helping. Live compatibility reports, bug reports with steps to reproduce, and small focused pull requests are the most useful contributions.
 
 ## Ground rules
@@ -21,13 +31,18 @@ npm run check:package    # tarball contents, size budget, install from tarball
 node scripts/bench.mjs . 20
 ```
 
-Tests never touch your real home directory: they set `CLI_PING_HOME` to a temp folder. Docker is replaced by fakes in the tests, so nothing is installed or started.
+`npm test` and `npm run coverage` preload `scripts/test-env.mjs`. It isolates `HOME`, `USERPROFILE` and cli-ping's home, and clears agent-specific config overrides. Spawned CLIs use `homeEnv(home)`. Docker uses fakes; tests install or start nothing.
 
 To try your working copy against a scratch home:
 
 ```sh
-CLI_PING_HOME=$(mktemp -d) node bin/cli-ping.mjs --dry-run
+export SCRATCH_HOME="$(mktemp -d)"
+export HOME="$SCRATCH_HOME" USERPROFILE="$SCRATCH_HOME" CLI_PING_HOME="$SCRATCH_HOME"
+unset CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_CLI_HOME COPILOT_HOME XDG_CONFIG_HOME PI_CODING_AGENT_DIR
+node bin/cli-ping.mjs --dry-run
 ```
+
+On PowerShell, set `$env:HOME`, `$env:USERPROFILE` and `$env:CLI_PING_HOME` to the same scratch folder and clear the same agent overrides. See the [demo isolation example](docs/DEMO.md).
 
 ## Adding or updating an agent adapter
 
@@ -48,3 +63,20 @@ CLI_PING_HOME=$(mktemp -d) node bin/cli-ping.mjs --dry-run
 Releases are published from GitHub Actions with npm trusted publishing and provenance. See [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md). Once trusted publishing is configured, do not publish from a local machine.
 
 By contributing, you agree that your contribution is licensed under the [MIT License](LICENSE).
+
+## Superseded wording
+
+<details markdown="1">
+<summary>Earlier wording retained for history; use the corrected guidance above</summary>
+
+These excerpts are historical and do not describe current behavior.
+
+````text
+Tests never touch your real home directory: they set `CLI_PING_HOME` to a temp folder. Docker is replaced by fakes in the tests, so nothing is installed or started.
+````
+
+````text
+CLI_PING_HOME=$(mktemp -d) node bin/cli-ping.mjs --dry-run
+````
+
+</details>

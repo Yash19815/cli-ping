@@ -1,5 +1,7 @@
 # Launch plan (drafts; nothing here has been posted)
 
+**Drafts only:** this file does not prove that any post was sent. Check every launch precondition and the [recorded release status](TARGETED_REMEDIATION.md) before publishing or making compatibility claims.
+
 Every post below is a **draft for the maintainer to review and post personally**. Nothing is scheduled or automated, and no community member has been contacted.
 
 ## Preconditions: do not launch before all of these are true
@@ -12,6 +14,9 @@ Every post below is a **draft for the maintainer to review and post personally**
 
 ## Channels, in order
 
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
+
 | # | Channel | Why it fits | Rules to respect |
 |---|---|---|---|
 | 1 | GitHub release notes + README demo | The source of truth that every other post links to | — |
@@ -23,7 +28,12 @@ Every post below is a **draft for the maintainer to review and post personally**
 
 Awesome lists, such as awesome-claude-code and awesome-ntfy: open a PR **only after** real users exist and the list's criteria are met. These PRs need maintainer approval each time.
 
+</details>
+
 ## Drafts
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 ### Show HN
 
@@ -44,6 +54,8 @@ Awesome lists, such as awesome-claude-code and awesome-ntfy: open a PR **only af
 ### Short post (X / Bluesky / Mastodon)
 
 > Stop watching your terminal. `npx cli-ping` sends a phone notification when Claude Code, Codex, Gemini CLI, Copilot, Cursor, Qoder, OpenCode or Pi finishes or needs approval. Zero tokens, zero dependencies, self-hostable via ntfy. [recording] https://github.com/Yash19815/cli-ping
+
+</details>
 
 ## Measuring (no telemetry)
 

@@ -1,10 +1,27 @@
 # Security report: 2.0.0 (feat/production-readiness)
 
+| Reference | Content |
+|---|---|
+| Audit findings | Original defects, fixes and regression coverage |
+| Static analysis | Recorded tooling and supply-chain checks |
+| Residual risks | Unpatched upstream vulnerabilities and operational limits |
+| [Final owner decision](TARGETED_REMEDIATION.md) | Later restricted-risk approval and alert-by-alert disposition |
+
+**Keep the distinction:** owner risk acceptance is not a vulnerability fix; passing scans are not a guarantee. Earlier pending approval statements are historical.
+
+<details markdown="1">
+<summary>Original background, scope, and supporting context</summary>
+
 Baseline: `6b9c973` (1.1.0 source). Findings refer to [AUDIT.md](https://github.com/Yash19815/cli-ping/blob/main/docs/AUDIT.md). Regression tests are in `test/security.test.mjs`, unless another file is named.
 
 An independent review of candidate `9b03d8f` found that several entries below were only partly true (IR-01 … IR-20). The table is updated with the remediation; [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md) maps every independent finding to its fix, tests and commit. All statuses here are **implementation-side** results and await independent requalification.
 
+</details>
+
 ## Audit findings
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | ID | Severity | Finding | Status | Evidence |
 |---|---|---|---|---|
@@ -37,6 +54,8 @@ An independent review of candidate `9b03d8f` found that several entries below we
 | F-27 | P3 | CHANGELOG gap, old origin URL | **Fixed.** Changelog gap closed; `origin` already points to `cli-ping.git`. | — |
 | F-28 | P3 | Missing management features | **Fixed** (Phase 3) | `commands.test.mjs` |
 
+</details>
+
 ## Findings from review during this work (all fixed)
 
 Automated security reviews of the commits on this branch raised four medium findings. All are fixed and covered by regression tests.
@@ -47,6 +66,9 @@ Automated security reviews of the commits on this branch raised four medium find
 4. **Fetch error text in `status.json`.** `err.message` can contain the endpoint URL, and therefore the topic. Only the socket error code or error name is stored now (commit `a26a6cf`).
 
 ## Static analysis and supply chain
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 | Tool | Where | Result |
 |---|---|---|
@@ -67,6 +89,8 @@ It also raised five medium `js/file-access-to-http` alerts, in `src/notify-runti
 The alerts stay open for the maintainer to triage; none was dismissed or suppressed.
 
 **Not run locally.** The Semgrep and Trivy CLIs are not installed on the development machine, and their MCP servers failed to connect in this session. Their containers were not started, because the brief forbids starting containers without authorization. The scanners run in CI (`security.yml`). The independent review reported that the informational ntfy-image Trivy job lists seven HIGH package findings in the pinned `binwiederhier/ntfy` image. They were not re-triaged here: reachability and an image update still have to be assessed, and they are not counted as seven exploitable vulnerabilities. The image job does not gate the release.
+
+</details>
 
 ## Residual risks (documented; owner acceptance pending)
 

@@ -1,5 +1,7 @@
 # Progress — feat/production-readiness
 
+**Dated work log:** earlier "pending" items describe their original sessions. The later [final owner decision and release completion](docs/TARGETED_REMEDIATION.md) supersede those status statements without removing restrictions.
+
 ## Current phase
 
 Targeted RR-01–RR-05 remediation (2026-12-11): rehearsal 24/24; tests 185 passed, 2 expected skips; coverage 97.37/88.02/97.85; package/diff checks pass. Managed Docker is now loopback-only; ntfy residual risk awaits owner approval. Owner security inventory and Claude/Codex/iPhone observations are recorded with attribution. See [TARGETED_REMEDIATION.md](docs/TARGETED_REMEDIATION.md). Independent-review artifacts remain unchanged.
@@ -31,6 +33,9 @@ Independent audit of `9b03d8f`: **NOT READY** (20 findings, 12 blockers). Remedi
 
 ## Completed
 
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
+
 - [x] Phase 0: `docs/AUDIT.md`, `docs/IMPLEMENTATION_PLAN.md`, baseline benchmark
 - [x] Phase 1: privacy modes, transactional config, Docker safety, session isolation, bounded transport (F-01…F-20)
 - [x] Phase 2: adapters re-verified against upstream, `docs/AGENT_COMPATIBILITY.md`, generic `cli-ping notify`
@@ -43,7 +48,12 @@ Independent audit of `9b03d8f`: **NOT READY** (20 findings, 12 blockers). Remedi
 - [x] Phase 9: `docs/OPEN_SOURCE_IMPACT.md`. On verified numbers, no eligibility threshold is met yet
 - [x] Phase 10: fresh tests, coverage, package check and smoke run; `docs/FINAL_VALIDATION_REPORT.md`, `docs/SECURITY_REPORT.md`
 
+</details>
+
 ## Maintainer actions (manual)
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 **Update 2026-12-11:** PR #7 is merged into the branch. R-1 is fixed (`737c8b1`, races in `e32d494`), so "decide on R-1" below is done, and "PR #7 needs review and a rebase" is done. Owner commands for the security settings, the container and the manual tests are in [docs/EXTERNAL_QUALIFICATION_REPORT.md](docs/EXTERNAL_QUALIFICATION_REPORT.md) §4.2 and §10. Next: manual tests, settings, then independent requalification of the head of the branch.
 
@@ -69,6 +79,8 @@ New:
 4. Have the corrected candidate independently requalified. Tag `v2.0.0` only after that (`docs/RELEASE_CHECKLIST.md`).
 5. Triage the Trivy HIGH findings in the pinned ntfy image.
 6. Upload the social preview PNG, and optionally add a branch ruleset.
+
+</details>
 
 ## Continuation
 

@@ -1,5 +1,7 @@
 # Open-source impact and Claude for Open Source eligibility
 
+**Dated assessment:** eligibility, repository metrics and terms were checked on December 8, 2026. They are not a current eligibility guarantee. Recheck official terms before using the retained application draft.
+
 Source: [Claude for Open Source Terms](https://www.anthropic.com/claude-for-oss-terms), read on 2026-12-08. The program page is [claude.com/open-source-max](https://claude.com/open-source-max). The terms decide; this file only summarises them.
 
 ## What the program offers (per the terms)
@@ -9,6 +11,9 @@ Source: [Claude for Open Source Terms](https://www.anthropic.com/claude-for-oss-
 - Recipients may be publicly identified by name, GitHub username and projects.
 
 ## Eligibility check, with evidence on 2026-12-08
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 ### General requirements (§2.3)
 
@@ -34,7 +39,12 @@ Source: [Claude for Open Source Terms](https://www.anthropic.com/claude-for-oss-
 
 This track requires maintaining a project that "the ecosystem meaningfully depends on", with a written justification. A two-day-old project with no measured users does not meet that today.
 
+</details>
+
 ## Honest assessment
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 **Do not apply yet.** On current evidence cli-ping meets no Maintainer-track threshold, and claiming ecosystem dependence would be unsupported. An application now would most likely be declined. It would also have to rely on aspiration rather than evidence, and the terms allow trivial or duplicative activity to be discounted.
 
@@ -46,7 +56,12 @@ What would change this, in rough order of realism:
 
 Re-check this table when any number changes materially. The cap and the open-ended window mean timing matters, but a weak application does not help.
 
+</details>
+
 ## Draft application (for when a threshold is genuinely met)
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 Fill in only verified numbers. Keep it under 500 words (§3.1).
 
@@ -59,6 +74,8 @@ Fill in only verified numbers. Keep it under 500 words (§3.1).
 > **My role:** sole maintainer since December 2026. I designed the privacy-first defaults (agent name and event only), the transactional config editing with rollback, the digest-pinned and consent-gated Docker setup, and CI with CodeQL, Semgrep, Trivy, Scorecard and npm provenance.
 >
 > **How I would use Claude:** reviewing and live-testing integrations as agents change their hook APIs, triaging compatibility reports, hardening the redaction rules, and adding providers (Gotify, webhooks) under the same zero-dependency and privacy rules.
+
+</details>
 
 ## Impact beyond the program
 

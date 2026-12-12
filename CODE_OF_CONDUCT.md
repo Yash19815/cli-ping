@@ -1,5 +1,7 @@
 # Code of Conduct
 
+**Applies everywhere:** be respectful, protect private information, and report conduct concerns privately. The linked Contributor Covenant and enforcement rules remain authoritative.
+
 This project adopts the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). The full text at that link applies to all project spaces: issues, pull requests, discussions and any other channel run by the project.
 
 ## In short

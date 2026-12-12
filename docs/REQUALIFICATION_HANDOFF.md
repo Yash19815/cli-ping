@@ -1,6 +1,17 @@
 # Requalification handoff
 
+| Use this handoff for | Reference |
+|---|---|
+| Map original issues | Findings summary and named regression tests |
+| Reproduce checks | Commands and external verification limits |
+| Read later outcomes | [Targeted remediation and final owner decision](TARGETED_REMEDIATION.md) |
+
+**Historical handoff:** candidate hashes, pending-review statements and implementation-side evidence remain as recorded. Independent-review holdout material remains untouched.
+
 ## Targeted RR-01–RR-05 update (2026-12-11)
+
+<details markdown="1">
+<summary>Complete results and supporting evidence</summary>
 
 See [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md) for current remediation, evidence attribution, limits and final gate results. This update supersedes historical pending/status statements below. RR-01 removes Bash/WSL dependence and validates Git/npm subprocess status before parsing. RR-02 records the owner's authenticated current inventory without claiming historical CodeQL resolutions. RR-03/04 correct compatibility claims and document best-effort OpenCode delivery. RR-05 restricts managed Docker to loopback while upstream CVEs and owner risk approval remain open. Independent-review artifacts remain untouched; only the requested Claude handoff was read.
 
@@ -13,6 +24,8 @@ This hands the corrected 2.0.0 candidate to an independent reviewer. It is the i
 | Remediation map | [AUDIT_REMEDIATION.md](AUDIT_REMEDIATION.md): root cause, fix, files, tests, commit and status per finding |
 | Local results | [FINAL_VALIDATION_REPORT.md](FINAL_VALIDATION_REPORT.md) |
 | Unchanged | the reviewer's `independent-review/` folder (local, untracked, holdouts unopened) |
+
+</details>
 
 ## Findings summary
 
@@ -29,6 +42,9 @@ This hands the corrected 2.0.0 candidate to an independent reviewer. It is the i
 - `scripts/test-env.mjs`: a preload that isolates every test from the real profile
 
 ## Known limitations and remaining external verification
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 **Update 2026-12-11. Candidate code: `e32d494`** (test-only fix `65ca638`; CI green) on `feat/production-readiness` (includes contributor PR #7, merged as `fe726f8`).
 
@@ -62,7 +78,12 @@ Contributor PR #7 (Issue #4) targets this branch and was not reviewed here. Incl
 - Durability covers caught errors, not power loss.
 - Some tests were not run against `9b03d8f` to show them failing first (see AUDIT_REMEDIATION.md).
 
+</details>
+
 ## Commands
+
+<details markdown="1">
+<summary>Commands, examples, and supporting notes</summary>
 
 ```sh
 git fetch origin feat/production-readiness
@@ -90,3 +111,5 @@ node scripts/bench.mjs . 20    # performance
 ```
 
 The release verdict belongs to the independent reviewer. Do not publish, tag or merge on the basis of this document.
+
+</details>

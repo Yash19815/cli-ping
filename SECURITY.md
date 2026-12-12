@@ -1,5 +1,7 @@
 # Security policy
 
+**Report privately:** [GitHub vulnerability reporting](https://github.com/Yash19815/cli-ping/security/advisories/new). Include version, OS, agent, and reproduction steps. Never post credentials or security reports publicly.
+
 ## Supported versions
 
 | Version | Supported |

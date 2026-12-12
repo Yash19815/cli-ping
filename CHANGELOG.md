@@ -1,8 +1,12 @@
 # Changelog
 
+**Read by version:** the unreleased block lists pending changes; dated blocks preserve released behavior and migration notes.
+
 All notable changes to cli-ping are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [2.0.1] — Unreleased
+
+- 📚 Documentation: Add concise reading guides and expandable references across repository documentation. Preserve original evidence and examples, and correct export privacy, timeout, test-isolation, Windows-permission and adapter guidance while retaining superseded wording as history.
 
 - 🎨 UI: Preserve skip-link text contrast on hover and increase landing-page badge, demonstration label and integration evidence text sizes.
 - 🎨 UI: Add The Waiting Game launch commercial directly below the landing-page hero, with local click-to-play video, captions, transcript and responsive native controls. Preserve the existing demonstrations and installation flow.
@@ -100,7 +104,6 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Added
 
-
 - `src/docker.mjs`: Docker detection, installation (winget/choco, brew, `get.docker.com`), daemon start, port validation, and the `cli-ping-ntfy` container on a chosen port (default `8085`).
 - Self-hosted wizard option *Local Docker container*.
 - `test/docker.test.mjs`.
@@ -129,7 +132,6 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ### Added
 
-
 - First release: a zero-dependency ESM CLI (`npx cli-ping`) with the following:
   - a setup wizard
   - support for 8 agents
@@ -145,6 +147,3 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 [1.0.3]: https://github.com/Yash19815/cli-ping/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Yash19815/cli-ping/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Yash19815/cli-ping/tree/v1.0.1
-
-
-

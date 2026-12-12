@@ -1,5 +1,16 @@
 # Independent audit remediation
 
+| Read first | Why |
+|---|---|
+| [Final recorded decision](TARGETED_REMEDIATION.md) | Supersedes earlier release and risk-approval status |
+| Findings | Root cause, correction, files, regression tests, commit and remaining limits |
+| Test-safety incident | Explains the full-home isolation requirement |
+
+**Historical evidence:** this report records implementation-side remediation, not independent acceptance. Later owner approval does not patch ntfy or remove restrictions.
+
+<details markdown="1">
+<summary>Background, original context, and recorded status</summary>
+
 **Targeted update, 2026-12-11:** [TARGETED_REMEDIATION.md](TARGETED_REMEDIATION.md) supersedes historical external-status claims below. Owner verified Claude/Codex completion, Codex trust and public iPhone delivery. ntfy residual risk is **pending owner approval**, not accepted. Managed Docker is now loopback-only; the previous default was LAN despite earlier documentation. Current zero CodeQL inventory does not establish individual historical alert resolution.
 
 | | |
@@ -13,7 +24,12 @@
 
 **Red check.** The new tests were not run against `9b03d8f` as a batch (that run was declined during the session). Individual tests were watched failing on the defect before the fix where noted, for example IR-01 (the guard failed at `release.yml:79`) and IR-20 (endpoint query accepted). The handoff's reproductions were checked against the source before each change.
 
+</details>
+
 ## Findings
+
+<details markdown="1">
+<summary>Every finding, correction, regression test, commit, and status</summary>
 
 | ID | Sev | Blocker | Root cause | Correction | Files | Regression tests | Commit | Status / limitations |
 |---|---|---|---|---|---|---|---|---|
@@ -38,7 +54,12 @@
 | IR-19 | P2 | yes | Setup did not tell users Codex skips untrusted hooks | Codex reload hint requires trusting hooks in `/hooks`; documented | `src/adapters/codex.mjs`, docs | `cli.test.mjs` (IR-19 assertion in the wizard test) | `5119940` | Fixed. **Externally blocked**: trust flow not checked in a live Codex |
 | IR-20 | P3 | no | Docs overstated guarantees; demos used `npx` (registry 1.0.3) | README/PRIVACY/DEMO/compat/perf/security/release docs qualified; endpoint query/fragment now rejected as documented; malformed-JSON hint fixed; DEMO run against the packed tarball | docs, `src/notify-runtime.mjs`, `src/setup.mjs` | `security.test.mjs`: *IR-20 …*; tarball smoke (FINAL_VALIDATION_REPORT) | `cdd0422` + docs commit | Partially resolved: Trivy image HIGH findings not re-triaged; no Scorecard result for this candidate |
 
+</details>
+
 ## Release blockers (12)
+
+<details markdown="1">
+<summary>Full explanation and supporting context</summary>
 
 **Update 2026-12-11 (`e32d494`).** IR-04: the residual loss of alerts when `opencode run` exits (R-1) is fixed in `737c8b1`; live 14/14 on the four builds, Windows only, stub model. IR-09, IR-10 and IR-17 evidence is unchanged. IR-19 stays open. Details: [EXTERNAL_QUALIFICATION_REPORT.md](EXTERNAL_QUALIFICATION_REPORT.md).
 
@@ -53,6 +74,8 @@
 - **IR-20:** the ntfy image was re-triaged. v2.38.4 has 0 HIGH/CRITICAL, but 6 UNKNOWN-severity Go CVEs, accepted pending an upstream rebuild (S-1). Scorecard has no result yet: the repo has never been scored.
 
 IR-01, 02, 03, 04, 05, 07, 08, 09, 10, 15, 17, 19: all implemented with regression tests. External verification remains for IR-04 (live OpenCode), IR-09/10 (real Docker), IR-17 (npm trusted publishing setup; a publish rehearsal is not permitted) and IR-19 (live Codex trust prompt). No blocker has an unresolved implementation defect known to the implementer.
+
+</details>
 
 ## Original 28 audit findings (implementation-side)
 

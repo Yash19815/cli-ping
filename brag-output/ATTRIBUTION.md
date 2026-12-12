@@ -1,5 +1,7 @@
 # Asset ledger and licences
 
+**Keep with editable sources:** original notices, source links and redistribution limits in this ledger. GSAP and model assets are not relicensed as project MIT.
+
 This production uses no stock video, commercial music, social-media clips, external generation services or real user records.
 
 | Material | Source | Licence / handling |

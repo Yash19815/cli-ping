@@ -1,5 +1,7 @@
 # HyperFrames Composition Project
 
+**Quick reference:** read the required skills before composition work; use background preview for handoff; run the full check and inspect affected frames after HTML edits. All detailed requirements below still apply.
+
 This folder is a [HyperFrames](https://hyperframes.heygen.com) video: HTML, CSS and seekable
 animations (GSAP by default) that the `hyperframes` CLI previews in the browser and renders to
 MP4.
