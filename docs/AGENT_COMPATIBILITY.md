@@ -3,10 +3,35 @@
 | Evidence | Scope |
 |---|---|
 | Owner observations | Claude and Codex completion, Codex hook trust, public ntfy.sh iPhone delivery |
-| OpenCode live runs | Windows, local stub model, four recorded versions; best-effort delivery |
-| Other five integrations | Mock coverage, without live lifecycle qualification |
+| OpenCode live runs | Windows, local stub model, four recorded versions (1.3.17 re-run for 2.0.1); best-effort delivery |
+| Claude Code live runs (2.0.1) | Windows, Claude Code 2.1.346, local stub model: completion and background-wait lifecycle |
+| Other six integrations | Synthetic hook-command runs (five) or mock coverage (Pi), without live lifecycle qualification |
 
 **Do not infer support from detection.** Permission delivery, fresh-install coverage and self-hosted iPhone delivery have separate limits below.
+
+## v2.0.1 qualification matrix
+
+Recorded 2026-12-13 on Windows 11 (10.0.26300), Node v26.2.0, candidate branch `fix/v2.0.1-live-issues`. Evidence levels, from strongest to weakest:
+
+| Level | Meaning |
+|---|---|
+| **Live (stub model)** | The real agent binary ran with hooks installed by setup, and only the model was a local deterministic stub. No account, no quota. |
+| **Owner-observed** | Seen by the owner on their own installation (2026-12-11), not a fresh install. |
+| **Synthetic** | `scripts/qualify/agents-synthetic.mjs`: real setup in a scratch home with a pre-existing user hook. The exact installed hook commands run through a shell with the documented payloads, against a local ntfy sink. Then re-install, uninstall and preservation checks. The agent binary is **not** run. |
+| **Spec / Source / Mock** | As defined under [Verification levels](#verification-levels). |
+
+| Agent | Version tested | Config and schema | Install / re-install / uninstall, user hooks kept | Done | Permission / question | Error | Session identity | Level reached | Gaps |
+|---|---|---|---|---|---|---|---|---|---|
+| Claude Code | 2.1.346 | `~/.claude/settings.json`, nested hooks | Synthetic 24/24 | Live (stub): one alert per logical task in the `plain`, `single`, `sequential` and `parallel` background scenarios. `persistent` (a never-ending task) was released once by the detached sender after the wait limit while Claude was still running. The legacy path reproduces #10 (2 alerts) | Synthetic; Live not possible in `-p` mode | Synthetic (`StopFailure`) | Live: `session_id` stable across the automatic wake-up turns | **Live (stub model)** for completion and background waits | Permission prompt and real-model runs: [manual](MANUAL_QUALIFICATION.md#1-claude-code-background-waits-10-needs-claude-model-quota) |
+| OpenAI Codex CLI | 0.172.0 installed; not run | `~/.codex/hooks.json`, nested | Synthetic 20/20 | Synthetic; Owner-observed (2.0.0) | Synthetic (`PermissionRequest`) | — | Synthetic | Synthetic, Owner-observed | Live run needs a model provider stub or quota |
+| Gemini CLI | not installed | `~/.gemini/settings.json`, nested, ms timeouts | Synthetic 20/20 | Synthetic | Synthetic (`ToolPermission`) | — | Synthetic | Synthetic, Spec | Live: manual |
+| GitHub Copilot CLI | not installed | `~/.copilot/hooks/cli-ping.json`, flat `bash`/`powershell` | Synthetic 21/21 (file owned by cli-ping) | Synthetic | Synthetic | Synthetic (non-recoverable) | Synthetic (`sessionId`) | Synthetic, Spec | Live: manual |
+| Cursor (desktop agent; CLI unconfirmed) | not installed | `~/.cursor/hooks.json`, `version: 1` | Synthetic 24/24 | Synthetic (`completed`; `aborted` ignored) | — | Synthetic (`status: error`) | Synthetic (`conversation_id`) | Synthetic, Spec (desktop docs) | CLI support unconfirmed with contrary evidence; `grok` duplicate risk ([#3](V2.0.1_INVESTIGATION.md#3-cursor-cli-hooks)) |
+| Qoder CLI | not installed | `~/.qoder/settings.json`, nested | Synthetic 20/20 | Synthetic | Synthetic | — | Synthetic | Synthetic, Spec | Live: manual |
+| OpenCode | 1.3.17 (V1) | managed plugin file | Live 14/14 | Live | Live (permission) | Live | Live (`sessionID`) | **Live (stub model)** | One earlier run under heavy parallel load gave 13/14 (endpoint-down turn 31.2 s against a 30 s bound); alone it was 27.6 s, 14/14. V2 builds not re-run (unchanged since 2.0.0, 14/14 on 2026-12-11) |
+| Pi Coding Agent | not installed | managed extension file | Mock (`test/adapters.test.mjs`) | Mock | Mock | — | Mock | Mock, Source | Not covered by the command-hook script; live: manual |
+
+**Live-qualified, counting only real agent binaries in this release cycle: 2 of 8** (Claude Code and OpenCode, both with a stub model on Windows). The remaining six have Synthetic or Mock evidence only and are **not** marked live. Privacy: every synthetic and live run used loopback sinks. In the Claude live runs (`privacy: standard`), every alert body was only *Task finished after N s*. The OpenCode run checks privacy and redaction itself. The live report redacts `cwd` and transcript paths.
 
 <details markdown="1">
 <summary>Background, original context, and recorded status</summary>
