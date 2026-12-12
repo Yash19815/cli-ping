@@ -39,6 +39,7 @@ Set `CLI_PING_HOME` to use a different home directory, which is useful for tests
 | `quietHours.start` / `.end` | `22:00` / `07:00` | `HH:MM` | When `start` equals `end`, quiet hours are off. |
 | `quietHours.allowUrgent` | `true` | boolean | *Needs your input* alerts still arrive during quiet hours. |
 | `dedupSeconds` | `10` | 0–3600 | Identical events for the same session within this window are sent once. |
+| `backgroundWaitSeconds` | `300` | 0–3600 | Claude Code only. When a turn stops while its background tasks run, *Task finished* waits until Claude has processed them, and is then sent once with the whole task's duration. If Claude does not resume within this time (for example, it left a dev server running), the alert is sent then, timed to when Claude stopped. `0` sends every stop at once, as v2.0.0 did. See [AGENT_COMPATIBILITY.md](AGENT_COMPATIBILITY.md#claude-code--httpscodeclaudecomdocsenhooks). |
 | `timeoutMs` | `5000` | 500–15000 | Total time budget per notification, retries included. |
 | `retries` | `1` | 0–2 | Retries on network errors, HTTP 429 and 5xx. 401, 403 and other 4xx responses are never retried. |
 | `history.enabled` | `false` | boolean | Keeps a local log of time, agent, event and result in `~/.cli-ping/state/history.jsonl`. No message text is stored. |

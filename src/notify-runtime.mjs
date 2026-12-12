@@ -28,6 +28,8 @@ const MAX_STATE_FILES = 500;
 const MAX_DETAIL_LEN = 240;
 const MAX_AGENT_LEN = 64;
 const MAX_HISTORY = 1000;
+const MAX_TASK_IDS = 64;
+const MAX_RELEASE_DELAY_MS = 3600 * 1000;
 
 export const DEFAULTS = Object.freeze({
   privacy: "minimal",
@@ -37,6 +39,7 @@ export const DEFAULTS = Object.freeze({
   dedupSeconds: 10,
   timeoutMs: 5000,
   retries: 1,
+  backgroundWaitSeconds: 300,
   titleTemplate: "{agent}",
   events: { done: true, input: true, error: true },
   priorities: { done: "default", input: "high", error: "high" },
@@ -153,6 +156,7 @@ export function normalizeConfig(raw) {
   c.dedupSeconds = pick(errors, "dedupSeconds", raw.dedupSeconds, (v) => isInt(v, 0, 3600), DEFAULTS.dedupSeconds);
   c.timeoutMs = pick(errors, "timeoutMs", raw.timeoutMs, (v) => isInt(v, 500, 15000), DEFAULTS.timeoutMs);
   c.retries = pick(errors, "retries", raw.retries, (v) => isInt(v, 0, 2), DEFAULTS.retries);
+  c.backgroundWaitSeconds = pick(errors, "backgroundWaitSeconds", raw.backgroundWaitSeconds, (v) => isInt(v, 0, 3600), DEFAULTS.backgroundWaitSeconds);
   c.titleTemplate = pick(
     errors,
     "titleTemplate",
@@ -386,7 +390,7 @@ export function pruneState(stateDir, nowMs) {
   }
   files.sort((a, b) => a.mtime - b.mtime);
   // Running turns and in-flight sends are removed only once stale, never to cap the count.
-  const active = (f) => f.full.endsWith(".timer") || f.full.endsWith(".inflight");
+  const active = (f) => f.full.endsWith(".timer") || f.full.endsWith(".inflight") || f.full.endsWith(".hold");
   let removed = 0;
   files.forEach((f, i) => {
     if (nowMs - f.mtime > STALE_STATE_MS || (i < files.length - MAX_STATE_FILES && !active(f))) {
@@ -431,6 +435,77 @@ function claimTimer(timerFile, lastFile) {
 export function endTurn(agent, payload, homeDir) {
   const base = path.join(getStateDir(homeDir), sessionKey(agentIdFor(sanitizeAgentName(agent)), extractSessionId(payload)));
   return claimTimer(`${base}.timer`, `${base}.last`) ?? readMs(`${base}.last`);
+}
+
+// ---------------------------------------------------------------------------
+// Claude Code background waits (issue #10)
+// ---------------------------------------------------------------------------
+// Stop input carries `background_tasks`: non-empty means the session is paused
+// until background work wakes it, and Claude then starts a turn on its own
+// (https://code.claude.com/docs/en/hooks). Such a Stop is held instead of
+// ending the task. A one-shot deferred sender releases a hold that nothing
+// resumes (e.g. a dev server), so suppression stays bounded.
+
+/** Ids of well-formed `background_tasks` entries; null when the field is absent or not an array. */
+export function backgroundTaskIds(data) {
+  if (!isObj(data) || !Array.isArray(data.background_tasks)) return null;
+  const ids = new Set();
+  for (const t of data.background_tasks) {
+    if (ids.size >= MAX_TASK_IDS) break;
+    if (isObj(t) && typeof t.id === "string" && t.id.length > 0 && t.id.length <= 256) ids.add(t.id);
+  }
+  return [...ids];
+}
+
+function readJson(file) {
+  try {
+    const v = JSON.parse(fs.readFileSync(file, "utf8"));
+    return isObj(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+const idList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+
+/** Background tasks that outlived a task they did not belong to; they no longer hold later turns. */
+function savePersistent(file, ids) {
+  try {
+    if (ids.size) writeFileAtomic(file, JSON.stringify({ ids: [...ids].slice(0, MAX_TASK_IDS) }));
+    else fs.rmSync(file, { force: true });
+  } catch {
+    // Best effort: at worst a persistent task holds one more turn until its release.
+  }
+}
+
+/** End a held task at its original start: later repeats of this completion see the same turn. */
+function closeHold(hold, holdFile, timerFile, lastFile) {
+  try {
+    fs.rmSync(holdFile, { force: true });
+    fs.rmSync(timerFile, { force: true });
+    if (Number.isFinite(hold.start)) writeFileAtomic(lastFile, String(hold.start));
+  } catch {
+    // State is best effort.
+  }
+  return Number.isFinite(hold.start) ? hold.start : null;
+}
+
+/** Start the deferred sender that releases a hold nothing resumed. Detached, one shot, bounded. */
+export function spawnRelease({ home, agent, sessionId, token, delayMs }) {
+  try {
+    const args = ["--agent", agent, "--event", "done", "--session", sessionId, "--release-token", token, "--release-after", String(delayMs)];
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...args], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: { ...process.env, CLI_PING_HOME: home },
+    });
+    child.on("error", () => {});
+    child.unref();
+  } catch {
+    // The hold then ends at the next prompt of this session or as stale state.
+  }
 }
 
 // Upstream ids that tell one request or turn from another (any agent).
@@ -679,6 +754,8 @@ export async function notifyEvent({
   nowMs = Date.now(),
   now = new Date(nowMs),
   sleep,
+  release = "", // token of a deferred background-wait release (set by main(), never from a payload)
+  scheduleRelease = spawnRelease,
 } = {}) {
   const home = resolveHomeDir(homeDir);
   const agentName = sanitizeAgentName(agent);
@@ -710,9 +787,36 @@ export async function notifyEvent({
   const timerFile = path.join(stateDir, `${key}.timer`);
   const lastFile = path.join(stateDir, `${key}.last`);
   const agentPrefs = config.perAgent[agentId] || {};
+  const finish = (result) => {
+    if (config.history.enabled) {
+      appendHistory(
+        stateDir,
+        { ts: new Date(nowMs).toISOString(), agent: agentId, event: ev.kind, sent: !!result.sent, reason: result.reason || "sent" },
+        config.history.maxEntries
+      );
+    }
+    return result;
+  };
+
+  // Claude background waits: only with a session id (state is per session) and while Done is wanted.
+  const waitMs = config.backgroundWaitSeconds * 1000;
+  const doneWanted = agentPrefs.enabled !== false && (agentPrefs.events?.done ?? config.events.done);
+  const holdFile = agentId === "claude" && ev.sessionId && waitMs > 0 && doneWanted ? path.join(stateDir, `${key}.hold`) : "";
+  const persistentFile = path.join(stateDir, `${key}.bg`);
+
+  if (release && (!holdFile || ev.kind !== "done")) return finish(done({ reason: "release_superseded" }));
 
   if (ev.kind === "start") {
+    const hold = holdFile ? readJson(holdFile) : null;
     try {
+      if (hold && nowMs - hold.at > waitMs) {
+        // Its release was lost: this prompt starts a new task, and the held tasks proved persistent.
+        fs.rmSync(holdFile, { force: true });
+        savePersistent(persistentFile, new Set([...idList(readJson(persistentFile)?.ids), ...idList(hold.ids)]));
+      } else if (hold) {
+        // Continuation (usually Claude waking itself): keep the original start, cancel the pending release.
+        writeFileAtomic(holdFile, JSON.stringify({ ...hold, resumed: true, token: "" }));
+      }
       const keep = isObj(data) && data.preserve_existing && fs.existsSync(timerFile);
       if (!keep) writeFileAtomic(timerFile, String(nowMs));
     } catch {
@@ -723,14 +827,58 @@ export async function notifyEvent({
 
   // Completion ends the turn; a repeated completion or a late input uses the ended turn's start.
   let turnStart;
-  if (ev.kind === "done" || ev.kind === "error") {
+  let endMs = nowMs;
+  const taskIds = holdFile && ev.kind === "done" && !release ? backgroundTaskIds(data) : null;
+  if (release) {
+    // Deferred sender: release the hold only if it is still the one it was started for.
+    const hold = readJson(holdFile);
+    if (!hold || hold.resumed || hold.token !== release) return finish(done({ reason: "release_superseded" }));
+    savePersistent(persistentFile, new Set([...idList(readJson(persistentFile)?.ids), ...idList(hold.ids)]));
+    turnStart = closeHold(hold, holdFile, timerFile, lastFile);
+    if (Number.isFinite(hold.at)) endMs = hold.at; // the task ended when Claude stopped
+  } else if (taskIds) {
+    const hold = readJson(holdFile);
+    const known = new Set(idList(readJson(persistentFile)?.ids));
+    const persistent = new Set(taskIds.filter((id) => known.has(id))); // forget tasks that ended
+    let pending = taskIds.filter((id) => !persistent.has(id));
+    let resumeOnly = false;
+    if (hold?.resumed && pending.length && sameSet(pending, idList(hold.ids))) {
+      // Claude resumed although none of the held tasks finished and none started: they did not
+      // cause the wake-up, so they are persistent and this turn is the user's own task.
+      for (const id of pending) persistent.add(id);
+      pending = [];
+      resumeOnly = true;
+    }
+    savePersistent(persistentFile, persistent);
+    if (pending.length) {
+      if (hold && !hold.resumed && sameSet(pending, idList(hold.ids))) return finish(done({ reason: "background_wait" })); // repeated Stop
+      const token = crypto.randomBytes(8).toString("hex");
+      const start = hold ? hold.start : readMs(timerFile);
+      let held = false;
+      try {
+        writeFileAtomic(holdFile, JSON.stringify({ start: Number.isFinite(start) ? start : null, at: nowMs, ids: pending, token, resumed: false }));
+        held = true;
+        scheduleRelease({ home, agent: agentName, sessionId: ev.sessionId, token, delayMs: waitMs });
+      } catch {
+        // Cannot hold without state: fall through and notify now, as v2.0.0 did.
+      }
+      if (held) return finish(done({ reason: "background_wait" }));
+    }
+    if (hold && !resumeOnly) turnStart = closeHold(hold, holdFile, timerFile, lastFile);
+    else if (hold) fs.rmSync(holdFile, { force: true });
+  }
+  if (turnStart !== undefined) {
+    // Already decided above.
+  } else if (ev.kind === "done" || ev.kind === "error") {
+    const hold = holdFile && ev.kind === "error" ? readJson(holdFile) : null;
     // `turn_started_ms` present (even null): the caller already ended the turn, see endTurn().
     if (isObj(data) && "turn_started_ms" in data) turnStart = Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null;
+    else if (hold) turnStart = closeHold(hold, holdFile, timerFile, lastFile); // a failure ends the held task
     else turnStart = claimTimer(timerFile, lastFile) ?? readMs(lastFile);
   }
   else turnStart = readMs(timerFile) ?? readMs(lastFile);
   let durationMs;
-  if (ev.kind !== "input" && turnStart !== null && nowMs >= turnStart) durationMs = nowMs - turnStart;
+  if (ev.kind !== "input" && turnStart !== null && endMs >= turnStart) durationMs = endMs - turnStart;
 
   const dedupMs = config.dedupSeconds * 1000;
   const id = dedupMs > 0 ? eventIdentity(ev, data, turnStart) : null;
@@ -742,17 +890,6 @@ export async function notifyEvent({
     } catch {
       // Dedup is best effort.
     }
-  };
-
-  const finish = (result) => {
-    if (config.history.enabled) {
-      appendHistory(
-        stateDir,
-        { ts: new Date(nowMs).toISOString(), agent: agentId, event: ev.kind, sent: !!result.sent, reason: result.reason || "sent" },
-        config.history.maxEntries
-      );
-    }
-    return result;
   };
 
   if (agentPrefs.enabled === false) return finish(done({ reason: "agent_disabled" }));
@@ -817,7 +954,7 @@ export function safeJsonParse(raw) {
 }
 
 export function parseCliArgs(argv) {
-  const result = { agent: "AI Agent", event: "done", payload: "", jsonStdout: false, detach: false, session: "", message: "" };
+  const result = { agent: "AI Agent", event: "done", payload: "", jsonStdout: false, detach: false, session: "", message: "", releaseToken: "", releaseAfterMs: 0 };
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -831,6 +968,12 @@ export function parseCliArgs(argv) {
     else if (arg === "--message") result.message = next();
     else if (arg === "--json-stdout") result.jsonStdout = true;
     else if (arg === "--detach") result.detach = true;
+    // Set only by the deferred sender this runtime spawns for a Claude background wait.
+    else if (arg === "--release-token") result.releaseToken = next().slice(0, 64);
+    else if (arg === "--release-after") {
+      const ms = Number(next());
+      result.releaseAfterMs = Number.isInteger(ms) && ms > 0 ? Math.min(ms, MAX_RELEASE_DELAY_MS) : 0;
+    }
     else if (!arg.startsWith("-")) positional.push(arg);
   }
   // Codex `notify` passes the JSON payload as the last positional argument.
@@ -895,8 +1038,9 @@ export async function main(argv = process.argv.slice(2)) {
   const args = parseCliArgs(argv);
   if (args.detach && respawnDetached(argv)) return;
   try {
-    const stdinText = args.payload ? "" : await readStdinSafe();
-    const result = await notifyEvent({ agent: args.agent, event: args.event, payload: buildPayload(args, stdinText) });
+    if (args.releaseToken) await new Promise((resolve) => setTimeout(resolve, args.releaseAfterMs));
+    const stdinText = args.payload || args.releaseToken ? "" : await readStdinSafe();
+    const result = await notifyEvent({ agent: args.agent, event: args.event, payload: buildPayload(args, stdinText), release: args.releaseToken });
     if (process.env.CLI_PING_DEBUG === "1") process.stderr.write(`cli-ping: ${result.sent ? "sent" : result.reason}\n`);
   } catch {
     // Never break the parent AI CLI.

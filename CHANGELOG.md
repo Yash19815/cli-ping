@@ -6,6 +6,7 @@ All notable changes to cli-ping are documented here. The format follows [Keep a 
 
 ## [2.0.1] — Unreleased
 
+- 🐛 Fix: **Claude Code** no longer sends *Task finished* each time Claude pauses for background tasks (#10). A `Stop` whose `background_tasks` metadata lists running work is held. The single *Task finished* after Claude has processed the results reports the whole task's duration. A hold that nothing resumes, such as a dev server left running, is released once after `backgroundWaitSeconds` (new, default 300 s, `0` restores 2.0.0 behaviour). Permission, question and failure alerts are unchanged, and older Claude Code builds without the metadata behave as before. No setup re-run is needed beyond updating the runtime copy.
 - 📚 Documentation: Add concise reading guides and expandable references across repository documentation. Preserve original evidence and examples, and correct export privacy, timeout, test-isolation, Windows-permission and adapter guidance while retaining superseded wording as history.
 
 - 🎨 UI: Preserve skip-link text contrast on hover and increase landing-page badge, demonstration label and integration evidence text sizes.

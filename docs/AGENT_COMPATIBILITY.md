@@ -87,6 +87,12 @@ Claude Code offers `async: true`, but async hooks are killed in non-interactive 
 - `PermissionRequest` is **not** registered. It fires immediately, and `Notification(permission_prompt)` fires about 6 s later only if the prompt is still open. Registering both would send two alerts.
 - Subagent events (`SubagentStop`) are not registered. `Stop` fires once per main-agent turn.
 - `StopFailure` (API error, rate limit) becomes *Error*, with the error type as a subtype.
+- **Background waits (2.0.1, issue #10).** Claude Code ends its turn while background tasks run and starts a new turn by itself when they finish. Its `Stop` input lists them in `background_tasks`; upstream documents a non-empty array as "paused waiting for background work to wake it back up".
+  - A `Stop` with a non-empty array is held. Nothing is sent, and the timer is neither claimed nor reset. The *Done* after Claude has processed the results is sent once, with the duration since the first prompt.
+  - A hold that nothing resumes (a dev server or watcher left running) is released by a one-shot detached sender after `backgroundWaitSeconds` (default 300 s). Those tasks then no longer hold later turns. A task that is still unchanged when the user's next prompt finishes is treated the same way.
+  - Permission, question and `StopFailure` alerts are not held. `session_crons` (scheduled wake-ups such as `/loop`) never holds a turn.
+  - Requires a session id and a Claude Code build that sends `background_tasks` (present in 2.1.346; upstream names no minimum version). Older builds, malformed metadata and `backgroundWaitSeconds: 0` keep the v2.0.0 behaviour.
+  - Limits: whether a finished task whose result is still queued appears in `background_tasks` is undocumented. If it does not, one early *Done* can still occur. A background build longer than `backgroundWaitSeconds` gets one *Done* at the limit and another at the real end. Whether the detached sender survives every way Claude Code ends hook processes is not yet live-verified. Evidence: [V2.0.1_INVESTIGATION.md](V2.0.1_INVESTIGATION.md).
 
 ### OpenAI Codex CLI — <https://learn.chatgpt.com/docs/hooks> (redirected from developers.openai.com/codex)
 
