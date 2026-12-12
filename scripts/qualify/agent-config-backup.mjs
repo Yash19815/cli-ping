@@ -11,6 +11,10 @@
 // the OpenCode plugin and the Pi extension are included. Each file's absence is
 // recorded too: restore deletes what did not exist before (including setup's
 // *.cli-ping.bak copies). ~/.cli-ping is covered except its live state/ folder.
+// Each file's protection is recorded too (POSIX mode and owner, Windows DACL);
+// restore writes every file owner-only before its bytes land, then puts the
+// original protection back, and verify compares protection as well as content.
+// A backup without its manifest (interrupted) is refused.
 // The backup can hold your ntfy token: it is written owner-only; delete it after restoring.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -19,6 +23,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { CLI_ADAPTERS } from "../../src/adapters/index.mjs";
 import { BACKUP_SUFFIX, writeFileAtomic } from "../../src/fsutil.mjs";
+import { currentUserSid, isPrivateDacl, parseDacl, readDacl, runSystemTool } from "../../src/winacl.mjs";
 import { planUninstall } from "../../src/commands.mjs";
 import { planSetup } from "../../src/setup.mjs";
 
@@ -55,31 +60,83 @@ export function trackedFiles(home, agents, cliPingDir) {
   return [...files].sort();
 }
 
+const WIN = process.platform === "win32";
+
+/** The protection to restore: Windows DACL (SDDL), or POSIX mode and owner. */
+function protection(file) {
+  if (WIN) return { dacl: readDacl(file) };
+  const st = fs.statSync(file);
+  return { mode: st.mode & 0o7777, uid: st.uid, gid: st.gid };
+}
+
 export function backup(dir, { home = os.homedir(), agents = CLI_ADAPTERS.map((a) => a.id), cliPingDir = path.join(process.env.CLI_PING_HOME || home, ".cli-ping") } = {}) {
   if (fs.existsSync(dir)) throw new Error(`${dir} already exists; choose a new folder`);
   fs.mkdirSync(path.join(dir, "files"), { recursive: true, mode: 0o700 });
+  if (!WIN) fs.chmodSync(dir, 0o700);
   const entries = trackedFiles(home, agents, cliPingDir).map((file, i) => {
     if (!fs.existsSync(file)) return { file, existed: false };
     const data = fs.readFileSync(file);
+    // Owner-only before any byte is written (fails closed where that is impossible, e.g. FAT32).
     writeFileAtomic(path.join(dir, "files", String(i)), data, { mode: 0o600 });
-    return { file, existed: true, copy: String(i), sha256: sha(data) };
+    return { file, existed: true, copy: String(i), sha256: sha(data), ...protection(file) };
   });
-  const manifest = { created: new Date().toISOString(), agents, cliPingDir, entries };
+  // Written last: its presence marks a complete backup.
+  const manifest = { created: new Date().toISOString(), complete: true, agents, cliPingDir, entries };
   writeFileAtomic(path.join(dir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
   return manifest;
 }
 
-const readManifest = (dir) => JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+function readManifest(dir) {
+  let m;
+  try {
+    m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+  } catch {
+    m = null;
+  }
+  if (!m?.complete || !Array.isArray(m.entries)) throw new Error(`incomplete backup in ${dir} (no manifest: the backup was interrupted); nothing was changed`);
+  return m;
+}
+
+/** Whether the live file has the recorded protection. */
+function sameProtection(e) {
+  if (WIN) return e.dacl == null || readDacl(e.file) === e.dacl;
+  const st = fs.statSync(e.file);
+  return (st.mode & 0o7777) === e.mode && st.uid === e.uid && st.gid === e.gid;
+}
+
+/** Put the recorded protection back on a file just written owner-only. Throws when it cannot. */
+function reapplyProtection(e) {
+  if (!WIN) {
+    fs.chmodSync(e.file, e.mode);
+    const st = fs.statSync(e.file);
+    if (st.uid !== e.uid || st.gid !== e.gid) fs.chownSync(e.file, e.uid, e.gid);
+    return;
+  }
+  const dacl = parseDacl(e.dacl);
+  if (!dacl) return; // nothing recorded (no ACL support): the file stays owner-only
+  if (dacl.protected) {
+    // shortcut: a protected DACL other than cli-ping's private one cannot be replayed without SeRestorePrivilege; it stays owner-only and verify reports it.
+    if (!isPrivateDacl(e.dacl, currentUserSid())) throw new Error("custom protected permissions (left owner-only; restore them by hand)");
+    return; // already private from the write
+  }
+  // Inheriting from its folder: drop the owner-only protection and inherit again.
+  if (runSystemTool("icacls.exe", [e.file, "/reset", "/Q"])?.status !== 0) throw new Error("icacls /reset failed (left owner-only)");
+}
 
 /** Differences between the live files and the backup; empty means restored. */
 export function verify(dir, { home = os.homedir() } = {}) {
   const m = readManifest(dir);
   const problems = [];
   for (const e of m.entries) {
-    const exists = fs.existsSync(e.file);
+    let exists = fs.existsSync(e.file);
+    if (exists && !fs.statSync(e.file).isFile()) {
+      problems.push(`${e.file}: not a file`);
+      continue;
+    }
     if (!e.existed && exists) problems.push(`${e.file}: did not exist before`);
     else if (e.existed && !exists) problems.push(`${e.file}: missing`);
     else if (e.existed && sha(fs.readFileSync(e.file)) !== e.sha256) problems.push(`${e.file}: content differs`);
+    else if (e.existed && !sameProtection(e)) problems.push(`${e.file}: permissions differ`);
   }
   // Files cli-ping created that the backup did not know about (for example a new runner name).
   const known = new Set(m.entries.map((e) => e.file));
@@ -89,13 +146,36 @@ export function verify(dir, { home = os.homedir() } = {}) {
 
 export function restore(dir, { home = os.homedir() } = {}) {
   const m = readManifest(dir);
+  const failed = [];
+  // One failure never stops the others; every failure is reported.
+  const attempt = (file, what, fn) => {
+    try {
+      fn();
+    } catch (err) {
+      failed.push(`${file}: ${what} (${err.code || err.message})`);
+    }
+  };
   const known = new Set(m.entries.map((e) => e.file));
-  for (const f of trackedFiles(home, m.agents, m.cliPingDir)) if (!known.has(f)) fs.rmSync(f, { force: true });
+  attempt(m.cliPingDir, "could not list files created since the backup", () => {
+    for (const f of trackedFiles(home, m.agents, m.cliPingDir)) if (!known.has(f)) fs.rmSync(f, { force: true });
+  });
   for (const e of m.entries) {
-    if (!e.existed) fs.rmSync(e.file, { force: true });
-    else writeFileAtomic(e.file, fs.readFileSync(path.join(dir, "files", e.copy)));
+    if (!e.existed) {
+      attempt(e.file, "could not remove", () => fs.rmSync(e.file, { force: true }));
+      continue;
+    }
+    const data = fs.readFileSync(path.join(dir, "files", e.copy));
+    if (sha(data) !== e.sha256) {
+      failed.push(`${e.file}: backup copy is damaged; not restored`);
+      continue;
+    }
+    attempt(e.file, "could not restore", () => {
+      writeFileAtomic(e.file, data, { mode: 0o600 }); // owner-only before the bytes land
+      reapplyProtection(e);
+    });
   }
-  return verify(dir, { home });
+  const problems = verify(dir, { home });
+  return [...failed, ...problems.filter((p) => !failed.some((f) => f.startsWith(p.split(": ")[0] + ": ")))];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
@@ -110,7 +190,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     for (const e of m.entries) console.log(`${e.existed ? "saved " : "absent"}  ${e.file}`);
     console.log(`\nBackup in ${path.resolve(dir)} (owner-only; may contain your ntfy token). Restore with: restore ${dir}`);
   } else {
-    const problems = cmd === "restore" ? restore(path.resolve(dir)) : verify(path.resolve(dir));
+    let problems;
+    try {
+      problems = cmd === "restore" ? restore(path.resolve(dir)) : verify(path.resolve(dir));
+    } catch (err) {
+      console.error(err.message);
+      process.exit(1);
+    }
     for (const p of problems) console.log(`differs  ${p}`);
     console.log(problems.length ? `\n${problems.length} difference(s).` : "All tracked files match the backup.");
     process.exit(problems.length ? 1 : 0);
