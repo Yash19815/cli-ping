@@ -272,6 +272,45 @@ test("#10 backgroundWaitSeconds is validated", () => {
   }
 });
 
+test("#10 corrupted hold and persistent-task state never breaks delivery", async (t) => {
+  const h = harness(t);
+  const state = path.join(h.home, ".cli-ping", "state");
+  await h.start("s", 0);
+  await h.stop("s", [shell("a")], 10 * S);
+  const hold = fs.readdirSync(state).find((f) => f.endsWith(".hold"));
+  fs.writeFileSync(path.join(state, hold), "{not json");
+  fs.writeFileSync(path.join(state, hold.replace(/\.hold$/, ".bg")), JSON.stringify({ ids: "nope" }));
+  await h.start("s", 20 * S); // unreadable hold: treated as absent, fresh timer
+  assert.equal((await h.stop("s", [], 30 * S)).sent, true);
+  assert.equal((await h.release("s", h.releases[0].token, 400 * S)).reason, "release_superseded");
+  // A hold whose start is missing still holds and later finishes without a duration.
+  fs.writeFileSync(path.join(state, hold), JSON.stringify({ start: null, at: 40 * S, ids: ["b"], token: "", resumed: true }));
+  assert.equal((await h.stop("s", [], 50 * S)).sent, true);
+  assert.equal(h.bodies().at(-1), "Task finished");
+});
+
+test("#10 a v2.0.0 config file and installed hook command work unchanged", async (t) => {
+  // v2.0.0 configs have no backgroundWaitSeconds: the default applies and nothing errors.
+  const h = harness(t, { version: 2, dedupSeconds: 10 });
+  const { errors } = normalizeConfig(JSON.parse(fs.readFileSync(path.join(h.home, ".cli-ping", "config.json"), "utf8")));
+  assert.deepEqual(errors, []);
+  // v2.0.0 hooks pass `--agent "Claude Code" --event Done` with the payload on stdin.
+  const a = parseCliArgs(["--agent", CLAUDE, "--event", "Done"]);
+  assert.equal(a.releaseToken, "");
+  await h.start("s", 0);
+  assert.equal((await h.stop("s", [shell("a")], 10 * S)).reason, "background_wait");
+});
+
+test("#10 long session ids stay isolated and bounded", async (t) => {
+  const h = harness(t);
+  const long = "x".repeat(5000);
+  await h.start(long, 0);
+  await h.stop(long, [shell("a")], 10 * S);
+  assert.equal(h.releases[0].sessionId.length, 256, "the session id handed to the sender is capped");
+  await h.stop(long, [], 20 * S);
+  assert.equal(h.sent.length, 1);
+});
+
 test("#10 end to end: the hook CLI holds the Stop and its detached sender releases it once", async (t) => {
   const received = [];
   const server = http.createServer((req, res) => {
