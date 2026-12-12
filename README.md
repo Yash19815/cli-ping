@@ -6,7 +6,8 @@
 
 **Stop watching your terminal.** cli-ping sends a push notification to your phone when Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor, Qoder, OpenCode or Pi finishes a task or is waiting for your approval.
 
-[![npm](https://img.shields.io/npm/v/cli-ping?logo=npm)](https://www.npmjs.com/package/cli-ping)
+[![npm version](https://img.shields.io/npm/v/cli-ping)](https://www.npmjs.com/package/cli-ping)
+[![npm downloads](https://img.shields.io/npm/dm/cli-ping)](https://www.npmjs.com/package/cli-ping)
 [![CI](https://github.com/Yash19815/cli-ping/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yash19815/cli-ping/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Yash19815/cli-ping/badge)](https://securityscorecards.dev/viewer/?uri=github.com/Yash19815/cli-ping)
 [![node](https://img.shields.io/node/v/cli-ping)](package.json)
