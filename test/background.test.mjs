@@ -1,7 +1,7 @@
 // Issue #10: Claude Code ends its turn while background tasks run, then starts
 // a new turn on its own when they finish. One logical task must produce one
 // "Done", with its full duration, and only on affirmative evidence: a Stop that
-// reports nothing in flight (or carries no metadata at all, as older versions).
+// reports nothing in flight (or carries no metadata in a session that never held, as older versions).
 // Elapsed time, unchanged task ids and repeated wake-ups prove nothing.
 import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
@@ -12,7 +12,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { backgroundPending, normalizeConfig, notifyEvent, parseCliArgs, sessionKey, withSessionLock } from "../src/notify-runtime.mjs";
+import { LOCK_BUSY, LOCK_UNAVAILABLE, backgroundPending, normalizeConfig, notifyEvent, parseCliArgs, sessionKey, withSessionLock } from "../src/notify-runtime.mjs";
 
 const CLAUDE = "Claude Code";
 const S = 1000;
@@ -253,15 +253,18 @@ for (const [name, fields] of [
   ["null", { background_tasks: null }],
   ["non-array", { background_tasks: "unavailable" }],
 ]) {
-  test(`#10 ${name} metadata after a hold follows the legacy path once, with the original start`, async (t) => {
+  // Round 2 (N1): unavailable metadata is not evidence that held work finished.
+  test(`#10 ${name} metadata after a hold keeps the hold; an empty list then completes it once`, async (t) => {
     const h = harness(t);
     await h.start("s", 0);
     await h.stop("s", [shell("a")], 12 * S);
     await h.start("s", 90 * S);
-    assert.equal((await h.stop("s", undefined, 102 * S, fields)).sent, true);
-    assert.equal(fs.existsSync(h.stateFile("s", "hold")), false, "no leftover hold");
-    assert.equal((await h.stop("s", [], 103 * S)).reason, "duplicate");
-    assert.deepEqual(h.bodies(), ["Task finished after 1m 42s"]);
+    assert.equal((await h.stop("s", undefined, 102 * S, fields)).reason, "background_unknown");
+    assert.ok(fs.existsSync(h.stateFile("s", "hold")), "the established hold survives");
+    await h.start("s", 150 * S);
+    assert.equal((await h.stop("s", [], 160 * S)).sent, true);
+    assert.equal((await h.stop("s", [], 161 * S)).reason, "duplicate");
+    assert.deepEqual(h.bodies(), ["Task finished after 2m 40s"]);
   });
 }
 
@@ -372,22 +375,23 @@ test("#10 session lock: a waiting transition runs only after the holder releases
   assert.equal(fs.existsSync(lock), false, "released after use");
 });
 
-test("#10 session lock: a stale lock is taken over, a stuck one never blocks the agent", (t) => {
+// Round 2 (N2) reversed the old contract: a lock that cannot be had never runs the callback.
+test("#10 session lock: a dead owner's lock is taken over; a stuck live one is never bypassed", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-lock-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const lock = path.join(dir, "k.lock");
-  fs.writeFileSync(lock, "crashed");
-  const old = new Date(Date.now() - 60 * S);
+  fs.writeFileSync(lock, "crashed"); // no readable owner: recovered once older than the backstop
+  const old = new Date(Date.now() - 11 * M);
   fs.utimesSync(lock, old, old);
   assert.equal(withSessionLock(lock, () => "took over", { pause: () => assert.fail("must not wait") }), "took over");
 
-  fs.writeFileSync(lock, "stuck");
+  fs.writeFileSync(lock, String(process.pid)); // a live owner (bare pid, as earlier candidates wrote)
   let clock = Date.now();
-  const r = withSessionLock(lock, () => "ran anyway", { waitMs: 100, now: () => clock, pause: () => (clock += 50) });
-  assert.equal(r, "ran anyway");
+  const r = withSessionLock(lock, () => assert.fail("must not run unlocked"), { waitMs: 100, now: () => clock, pause: () => (clock += 50) });
+  assert.equal(r, LOCK_BUSY);
   assert.ok(fs.existsSync(lock), "someone else's lock is left alone");
 
-  assert.equal(withSessionLock(path.join(dir, "missing", "k.lock"), () => "no state dir"), "no state dir");
+  assert.equal(withSessionLock(path.join(dir, "missing", "k.lock"), () => assert.fail("must not run")), LOCK_UNAVAILABLE);
   assert.throws(() => withSessionLock(path.join(dir, "e.lock"), () => { throw new Error("boom"); }), /boom/);
   assert.equal(fs.existsSync(path.join(dir, "e.lock")), false, "released after an exception");
 });
