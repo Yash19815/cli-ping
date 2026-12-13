@@ -61,7 +61,7 @@ Before the first release, complete the one-time setup in [MAINTAINER_SETUP.md](M
 | Item | Status |
 |---|---|
 | Branch | `fix/v2.0.1-live-issues` (draft PR; not tagged, not published, `package.json` still `2.0.0`) |
-| Issues | #10: corrected after independent acceptance rounds 1 and 2 (session lifecycle model, owner-checked lock, version-aware `Interrupt`); live-qualified with a stub model; strict persistent-server policy approved. Real-model checks and live `Interrupt` delivery pending. #3: documented (live check pending). #1: partially qualified. |
+| Issues | #10: corrected after independent acceptance rounds 1 and 2 and the round 3 self-review (session lifecycle model with separate turn, hold and session ownership; owner-checked lock; version-aware `Interrupt`); live-qualified with a stub model, including `Interrupt` delivery through an Agent SDK interrupt; strict persistent-server policy approved. Real-model checks and terminal Esc pending; independent round 3 acceptance pending. #3: documented (live check pending). #1: partially qualified. |
 | Live agent checks | Claude Code 2.1.346 and OpenCode 1.3.17 (stub model, Windows); see the [v2.0.1 matrix](AGENT_COMPATIBILITY.md#v201-qualification-matrix) |
 | Manual checks still required | [MANUAL_QUALIFICATION.md](MANUAL_QUALIFICATION.md) |
 | Before tagging | Set the version to `2.0.1`, date the CHANGELOG, and follow the steps below with `2.0.1` |
@@ -109,7 +109,7 @@ Test the candidate from the checkout or its tarball, not `npx`. A throwaway `CLI
 
 | Agent | Version | OS | Done | Input/permission | No duplicates | Tester |
 |---|---|---|---|---|---|---|
-| Claude Code | 2.1.346 | Windows 11 | ✓ Live (stub model), including background waits (ordering and duration checked) | Synthetic only (`-p` has no prompts) | ✓ one alert per finite logical task. A running server: no *Done* (strict policy). `Interrupt` registered, no warning. | v2.0.1 candidate qualification round 3, 2026-12-13 |
+| Claude Code | 2.1.346 | Windows 11 | ✓ Live (stub model), including background waits (ordering and duration checked) | Synthetic only (`-p` has no prompts) | ✓ one alert per finite logical task. A running server: no *Done* (strict policy). `Interrupt` registered, no warning; delivered live (SDK interrupt), held background work survives it. | v2.0.1 candidate, round 3 remediation, 2026-12-13 |
 | OpenAI Codex CLI | 0.172.0 (installed, not run) | | Synthetic | Synthetic | | |
 | Gemini CLI | | | Synthetic | Synthetic | | |
 | GitHub Copilot CLI | | | Synthetic | Synthetic | | |
