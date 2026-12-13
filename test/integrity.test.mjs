@@ -113,6 +113,25 @@ test("IR-02 (Windows NTFS): config, replacement and backups get a private DACL u
   assert.deepEqual(leftovers(path.join(home, ".cli-ping")), []);
 });
 
+test("IR-02 (Windows NTFS): explicit entries a process's default DACL adds to a new file are removed, not refused", { skip: process.platform !== "win32" }, () => {
+  // Round 4: under some tokens a new file in a folder without inheritable entries gets explicit
+  // logon-session and OWNER RIGHTS entries; /grant:r keeps them, so the private write refused.
+  const dir = tmpDir();
+  const f = path.join(dir, "x");
+  fs.writeFileSync(f, "");
+  const sys32 = path.join(process.env.SystemRoot, "System32");
+  const logon = spawnSync(path.join(sys32, "whoami.exe"), ["/logonid"], { encoding: "utf8" }).stdout.trim();
+  assert.match(logon, /^S-1-5-5-/);
+  // The reviewer's DACL: logon session full access, OWNER RIGHTS read-control, plus Users read.
+  const add = spawnSync(path.join(sys32, "icacls.exe"), [f, "/inheritance:r", "/grant", `*${logon}:F`, "*S-1-3-4:(RC)", "*S-1-5-32-545:R", "/Q"], { encoding: "utf8" });
+  assert.equal(add.status, 0, add.stdout + add.stderr);
+  assert.match(readDacl(f), /OW\).*BU\)|BU\).*OW\)/, `fixture: ${readDacl(f)}`);
+  const whoami = spawnSync(path.join(process.env.SystemRoot, "System32", "whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" });
+  const sid = whoami.stdout.match(/"(S-1-[0-9-]+)"\s*$/m)[1];
+  protectPrivateFile(f);
+  assert.ok(isPrivateDacl(readDacl(f), sid), `DACL: ${readDacl(f)}`);
+});
+
 test("IR-02 (POSIX): private files keep mode 0600", { skip: process.platform === "win32" }, () => {
   const dir = tmpDir();
   const f = path.join(dir, "c.json");

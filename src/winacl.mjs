@@ -12,6 +12,8 @@ import { spawnSync } from "node:child_process";
 const SYSTEM_SID = "S-1-5-18";
 const ADMINS_SID = "S-1-5-32-544";
 const SDDL_ALIASES = { SY: SYSTEM_SID, BA: ADMINS_SID };
+// SIDs of other SDDL aliases a default DACL can name, for /remove:g; an unknown alias stays and fails verification.
+const TRUSTEE_SIDS = { OW: "S-1-3-4", CO: "S-1-3-0", BU: "S-1-5-32-545", AU: "S-1-5-11", WD: "S-1-1-0", IU: "S-1-5-4", PU: "S-1-5-32-547" };
 
 export class PrivateFileError extends Error {}
 
@@ -94,6 +96,11 @@ export function protectPrivateFile(file, { run = runSystemTool } = {}) {
   const hint = `Could not restrict access to ${file}, so no secret was written. The drive may not support permissions (FAT32/exFAT, some network shares) or you may not be allowed to change them. Use a folder on an NTFS drive inside your user profile (for cli-ping's own files: set CLI_PING_HOME) and run the command again.`;
   const set = run("icacls.exe", [file, "/inheritance:r", "/grant:r", `*${sid}:F`, `*${SYSTEM_SID}:F`, `*${ADMINS_SID}:F`, "/Q"]);
   if (set?.status !== 0) throw new PrivateFileError(hint);
-  const sddl = readDacl(file, { run });
+  // /grant:r keeps other explicit entries, such as the logon-session and OWNER RIGHTS entries some
+  // tokens' default DACL gives a new file: remove them, which only narrows access to this new file.
+  let sddl = readDacl(file, { run });
+  const extra = (parseDacl(sddl)?.aces ?? []).filter((a) => a.type === "A" && ![sid, SYSTEM_SID, ADMINS_SID].includes(a.trustee));
+  for (const a of extra) run("icacls.exe", [file, "/remove:g", `*${TRUSTEE_SIDS[a.trustee] || a.trustee}`, "/Q"]);
+  if (extra.length) sddl = readDacl(file, { run });
   if (!sddl || !isPrivateDacl(sddl, sid)) throw new PrivateFileError(hint);
 }
