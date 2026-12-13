@@ -12,8 +12,9 @@
 // recorded too: restore deletes what did not exist before (including setup's
 // *.cli-ping.bak copies). ~/.cli-ping is covered except its live state/ folder.
 // Each file's protection is recorded too (POSIX mode and owner, Windows DACL);
-// restore writes every file owner-only before its bytes land, then puts the
-// original protection back, and verify compares protection as well as content.
+// restore writes a private file owner-only before its bytes land, recreates a
+// file whose DACL was only inherited afresh in its folder (as it was created),
+// and verify compares protection as well as content.
 // A backup without its manifest (interrupted) is refused.
 // The backup can hold your ntfy token: it is written owner-only; delete it after restoring.
 import crypto from "node:crypto";
@@ -23,7 +24,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { CLI_ADAPTERS } from "../../src/adapters/index.mjs";
 import { BACKUP_SUFFIX, writeFileAtomic } from "../../src/fsutil.mjs";
-import { currentUserSid, isPrivateDacl, parseDacl, readDacl, runSystemTool } from "../../src/winacl.mjs";
+import { currentUserSid, isPrivateDacl, parseDacl, readDacl } from "../../src/winacl.mjs";
 import { planUninstall } from "../../src/commands.mjs";
 import { planSetup } from "../../src/setup.mjs";
 
@@ -104,23 +105,29 @@ function sameProtection(e) {
   return (st.mode & 0o7777) === e.mode && st.uid === e.uid && st.gid === e.gid;
 }
 
-/** Put the recorded protection back on a file just written owner-only. Throws when it cannot. */
-function reapplyProtection(e) {
+/**
+ * Write a file back with its recorded protection, never weaker. Throws when the
+ * protection cannot be replayed (the file is then left owner-only, which is stricter).
+ */
+function restoreFile(e, data) {
   if (!WIN) {
+    writeFileAtomic(e.file, data, { mode: 0o600 }); // owner-only before the bytes land
     fs.chmodSync(e.file, e.mode);
     const st = fs.statSync(e.file);
     if (st.uid !== e.uid || st.gid !== e.gid) fs.chownSync(e.file, e.uid, e.gid);
     return;
   }
   const dacl = parseDacl(e.dacl);
-  if (!dacl) return; // nothing recorded (no ACL support): the file stays owner-only
-  if (dacl.protected) {
-    // shortcut: a protected DACL other than cli-ping's private one cannot be replayed without SeRestorePrivilege; it stays owner-only and verify reports it.
-    if (!isPrivateDacl(e.dacl, currentUserSid())) throw new Error("custom protected permissions (left owner-only; restore them by hand)");
-    return; // already private from the write
+  // Only inherited entries: a file created afresh in its folder gets exactly that DACL,
+  // as the original did when it was created (resetting an existing file may differ).
+  if (dacl && !dacl.protected && dacl.aces.every((a) => a.flags.includes("ID"))) {
+    writeFileAtomic(e.file, data);
+    return;
   }
-  // Inheriting from its folder: drop the owner-only protection and inherit again.
-  if (runSystemTool("icacls.exe", [e.file, "/reset", "/Q"])?.status !== 0) throw new Error("icacls /reset failed (left owner-only)");
+  writeFileAtomic(e.file, data, { mode: 0o600 }); // owner-only before the bytes land
+  if (!dacl) return; // nothing recorded (no ACL support)
+  // shortcut: explicit or protected entries other than cli-ping's private DACL cannot be replayed without SeRestorePrivilege; the file stays owner-only and verify reports it.
+  if (!dacl.protected || !isPrivateDacl(e.dacl, currentUserSid())) throw new Error("custom permissions (left owner-only; restore them by hand)");
 }
 
 /** Differences between the live files and the backup; empty means restored. */
@@ -170,8 +177,7 @@ export function restore(dir, { home = os.homedir() } = {}) {
       continue;
     }
     attempt(e.file, "could not restore", () => {
-      writeFileAtomic(e.file, data, { mode: 0o600 }); // owner-only before the bytes land
-      reapplyProtection(e);
+      restoreFile(e, data);
     });
   }
   const problems = verify(dir, { home });

@@ -1024,7 +1024,11 @@ export async function notifyEvent({
     });
     return finish({ sent: false, skipped: false, reason: "delivery_failed", category: err?.category || "unknown" });
   } finally {
-    if (inflightFile) fs.rmSync(inflightFile, { force: true }); // a failed send can be retried
+    try {
+      if (inflightFile) fs.rmSync(inflightFile, { force: true }); // a failed send can be retried
+    } catch {
+      // No usable state folder (POSIX reports ENOTDIR, which `force` does not ignore).
+    }
   }
 }
 
