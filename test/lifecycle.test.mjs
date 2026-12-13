@@ -5,8 +5,9 @@
 //   task     = one or more turns linked by a hold (no upstream id exists)
 // States: IDLE, RUNNING (timer), HELD (hold), ENDED (tombstone), HELD+RUNNING.
 // Completion needs affirmative evidence (an empty background_tasks list);
-// unknown metadata never completes a hold; Interrupt cancels; SessionEnd ends;
-// a terminal event changes only state it can be attributed to.
+// unknown metadata never completes a hold; Interrupt and StopFailure end only
+// their turn (background shells keep running: live, round 3); SessionEnd ends
+// the session; a terminal event changes only state it can be attributed to.
 import { homeEnv } from "../scripts/test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -67,10 +68,12 @@ const MATRIX = [
   ["IDLE -start-> RUNNING -stop[]-> IDLE", [["start", 0, "P1"], ["stop", 12, [], "P1"]], [DONE("12s")], { hold: false, timer: false }],
   ["RUNNING -stop[a]-> HELD -start-> HELD+RUNNING -stop[]-> IDLE", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["stop", 62, [], "P2"]], [DONE("1m 2s")], { hold: false, timer: false }],
   ["HELD -stop[a] (status wake, same work)-> HELD", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 30, "P2"], ["stop", 31, ["a"], "P2"]], [], { hold: true, timer: false }],
-  ["HELD -fail-> IDLE with an error at the task's start", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["fail", 70, "P2"]], ["Stopped with an error (server error) after 1m 10s"], { hold: false, timer: false }],
+  // A failed turn is reported with its own duration; it says nothing about the background work, which keeps the hold.
+  ["HELD -fail-> HELD: the error reports its turn, the hold is kept", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["fail", 70, "P2"]], ["Stopped with an error (server error) after 10s"], { hold: true, timer: false }],
+  ["HELD -fail-> HELD -stop[]-> IDLE: the build's completion still reports the whole task", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["fail", 70, "P2"], ["start", 1200, "P3"], ["stop", 1205, [], "P3"]], ["Stopped with an error (server error) after 10s", DONE("20m 5s")], { hold: false }, { minSeconds: 10 }],
   ["HELD -ask-> HELD (attention alert, hold kept)", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["ask", 61]], ["Needs your input (permission prompt)"], { hold: true, timer: true }],
   ["RUNNING -interrupt-> IDLE, silently", [["start", 0, "P1"], ["interrupt", 5, "P1"]], [], { hold: false, timer: false }],
-  ["HELD+RUNNING -interrupt-> IDLE: the cancelled task is gone", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"]], [], { hold: false, timer: false }],
+  ["HELD+RUNNING -interrupt-> HELD: the interrupt ends its turn, the background work keeps the hold", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"]], [], { hold: true, timer: false }],
   ["HELD -end-> ENDED, silently", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["end", 60, "P1"]], [], { hold: false, timer: false, ended: true }],
   ["ENDED -start-> RUNNING (resumed session)", [["start", 0, "P1"], ["end", 5, "P1"], ["start", 90, "P2"], ["stop", 102, [], "P2"]], [DONE("12s")], { hold: false, timer: false, ended: false }],
   // Unknown or contradictory metadata (N1)
@@ -82,13 +85,38 @@ const MATRIX = [
   ]),
   ["HELD -stop[unknown]-> HELD -stop[]-> IDLE: completes on evidence, original start", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["stop", 62, "absent", "P2"], ["start", 90, "P3"], ["stop", 95, [], "P3"]], [DONE("1m 35s")], { hold: false }],
   ["IDLE -stop[absent]-> legacy Done (no hold was ever established)", [["start", 0], ["stop", 12, "absent"]], [DONE("12s")], { hold: false }],
-  // Cancellation followed by unrelated work (N3)
-  ["interrupted hold, then an unrelated task keeps its own duration", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"], ["start", 600, "P3"], ["stop", 612, [], "P3"]], [DONE("12s")], { hold: false }],
-  ["interrupted hold, then an unrelated short task stays filtered", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"], ["start", 600, "P3"], ["stop", 601, [], "P3"]], [], { hold: false }, { minSeconds: 10 }],
+  // Interrupts and held background work (round 3 F1). Live (Claude Code 2.1.346, SDK interrupt): an interrupted
+  // turn gets no Stop, and a background shell started earlier keeps running and wakes Claude later.
+  ...[10, 0].map((min) => [
+    `F1 (H29/H30, minSeconds ${min}): hold, an unrelated turn interrupted, the build's wake reports the whole task`,
+    [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 64, "P2"], ["start", 1200, "P3"], ["stop", 1205, [], "P3"]],
+    [DONE("20m 5s")],
+    { hold: false, timer: false },
+    { minSeconds: min },
+  ]),
+  ["F1: work still running after an interrupt stays held through an unrelated turn, then completes once", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"], ["start", 600, "P3"], ["stop", 612, ["a"], "P3"], ["start", 1200, "P4"], ["stop", 1203, [], "P4"]], [DONE("20m 3s")], { hold: false }, { minSeconds: 10 }],
+  ["F1: successive interrupts keep one hold and its start", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"], ["start", 120, "P3"], ["interrupt", 121, "P3"], ["start", 180, "P4"], ["interrupt", 181, "P4"], ["start", 900, "P5"], ["stop", 902, [], "P5"]], [DONE("15m 2s")], { hold: false, timer: false }, { minSeconds: 10 }],
+  ["F1: a late Interrupt naming the turn that established the hold changes nothing", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["interrupt", 3, "P1"], ["start", 900, "P2"], ["stop", 905, [], "P2"]], [DONE("15m 5s")], { hold: false }, { minSeconds: 10 }],
+  ["F1: a Stop after the Interrupt of the same turn is stale and cannot close the hold", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"], ["stop", 62, [], "P2"], ["start", 1200, "P3"], ["stop", 1201, [], "P3"]], [DONE("20m 1s")], { hold: false }],
+  ["F1: SessionEnd after an interrupt (naming the interrupted turn) ends the held task silently", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"], ["end", 62, "P2"]], [], { hold: false, timer: false, ended: true }],
+  // Documented limit: the Interrupt input has no background_tasks, so work started by a turn interrupted before its
+  // Stop leaves no evidence; its wake is timed from the wake turn (no hold is invented).
+  ["limit: interrupted before its Stop, the first turn leaves nothing to hold", [["start", 0, "P1"], ["interrupt", 5, "P1"], ["start", 900, "P2"], ["stop", 905, [], "P2"]], [DONE("5s")], { hold: false, timer: false }],
+  // Round 2 fixtures 23 and 24 (reviewer holdout), corrected. Originally: hold, then an unrelated prompt with no
+  // Interrupt, expected "12s" (23) and no alert under minSeconds 10 (24). Live, an automatic wake is a new turn
+  // with a new prompt_id and no field marking it automatic, so this sequence is indistinguishable from the build
+  // finishing and waking Claude; only the prompt text differs (classifying it is out of bounds). The held start is
+  // kept: an inflated duration, never a lost or premature Done (V2.0.1_INVESTIGATION.md, N3).
+  ["round 2 fixture 23 (corrected): an unannounced cancellation is indistinguishable from a wake; the held start is kept", [["start", 0], ["stop", 2, ["a"]], ["start", 600], ["stop", 612, []]], [DONE("10m 12s")], { hold: false }],
+  ["round 2 fixture 24 (corrected): the same sequence passes minSeconds on the held duration", [["start", 0], ["stop", 2, ["a"]], ["start", 600], ["stop", 601, []]], [DONE("10m 1s")], { hold: false }, { minSeconds: 10 }],
   // Late and out-of-order terminal events (N4)
   ["late Stop after SessionEnd does not claim completion", [["start", 0], ["stop", 2, ["a"]], ["end", 60], ["stop", 61, []]], [], { hold: false, ended: true }],
   ["late SessionEnd keeps a newer prompt's clock (no ids)", [["start", 0], ["stop", 2, ["a"]], ["start", 90], ["end", 91], ["stop", 102, []]], [DONE("12s")], { hold: false, timer: false }],
   ["late SessionEnd of an older turn keeps the newer turn running (ids)", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 90, "P2"], ["end", 91, "P1"], ["stop", 102, [], "P2"]], [DONE("5s"), DONE("12s")], { timer: false }],
+  // Round 3 F2: a SessionEnd naming a turn older than the latest started one is stale for every state object.
+  ["F2 (H10): late SessionEnd of the holding turn while a newer turn runs keeps the hold and the clock", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 300, "P2"], ["end", 301, "P1"], ["stop", 310, [], "P2"]], [DONE("5m 10s")], { hold: false, ended: false }],
+  ["F2 (H11): late SessionEnd of an older turn keeps a newer task's hold", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 60, "P2"], ["stop", 62, ["a"], "P2"], ["end", 100, "P1"], ["start", 260, "P3"], ["stop", 270, [], "P3"]], [DONE("5s"), DONE("3m 30s")], { hold: false, ended: false }],
+  ["F2: SessionEnd naming the latest turn still ends a held, idle session", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 60, "P2"], ["stop", 62, ["a"], "P2"], ["end", 100, "P2"], ["stop", 101, [], "P2"]], [DONE("5s")], { hold: false, ended: true }],
   ["SessionEnd of the running turn ends it (ids match)", [["start", 0, "P1"], ["end", 3, "P1"], ["stop", 4, []]], [], { timer: false, ended: true }],
   ["late Interrupt of an older turn leaves the newer turn alone", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 90, "P2"], ["interrupt", 91, "P1"], ["stop", 102, [], "P2"]], [DONE("5s"), DONE("12s")], { timer: false }],
   ["late Stop of an older turn does not end the newer turn", [["start", 0, "P1"], ["start", 90, "P2"], ["stop", 91, [], "P1"], ["stop", 102, [], "P2"]], [DONE("12s")], { timer: false }],
@@ -238,6 +266,25 @@ test("lock: contention skips the transition and changes no state; the event says
   assert.deepEqual(h.sent, []);
 });
 
+test("lock: contention still delivers permission and failure alerts, read-only and deduplicated (round 3 F3, H17/H18)", async (t) => {
+  const h = harness(t);
+  await play(h, [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"]]);
+  const snap = () => ["hold", "timer", "last", "ended"].map((e) => (fs.existsSync(h.file(e)) ? fs.readFileSync(h.file(e), "utf8") : null));
+  const before = snap();
+  fs.writeFileSync(h.file("lock"), lockBody(process.pid)); // a live owner (this process)
+  const [ask, fail] = await play(h, [["ask", 61], ["fail", 70, "P2"]]);
+  assert.equal(ask.sent, true);
+  assert.equal(fail.sent, true);
+  assert.deepEqual(h.sent, ["Needs your input (permission prompt)", "Stopped with an error (server error) after 10s"]);
+  assert.deepEqual(snap(), before, "nothing changed without the lock");
+  fs.rmSync(h.file("lock"));
+  const [again, askAgain] = await play(h, [["fail", 71, "P2"], ["ask", 62]]);
+  assert.equal(again.reason, "duplicate", "the locked redelivery has the identity of the unlocked one");
+  assert.equal(askAgain.reason, "duplicate");
+  assert.equal(h.sent.length, 2);
+  assert.ok(fs.existsSync(h.file("hold")), "the failed turn did not end the background work");
+});
+
 test("lock: an unusable state folder still delivers alerts (v2.0.0 behaviour) and writes nothing", async (t) => {
   const h = harness(t);
   fs.writeFileSync(path.join(h.home, ".cli-ping", "state"), "not a folder");
@@ -378,6 +425,27 @@ test("process: concurrent final Stop, SessionEnd and Interrupt processes leave o
     assert.equal(fs.existsSync(h.file("hold")), false);
     assert.equal(fs.existsSync(h.file("timer")), false);
     assert.equal(fs.existsSync(h.file("lock")), false);
+  }
+});
+
+test("process: concurrent Interrupt, stale SessionEnd and permission alert keep the held task (round 3)", async (t) => {
+  for (let round = 0; round < 3; round++) {
+    const h = harness(t, { endpoint: "http://127.0.0.1:9/t" }); // refused at once: no real network
+    await play(h, [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"]]);
+    const hold = fs.readFileSync(h.file("hold"), "utf8");
+    const hook = (event, payload) => node([RUNTIME, "--agent", "Claude Code", "--event", event, "--payload", JSON.stringify({ session_id: "s", ...payload })], homeEnv(h.home)).exit;
+    const codes = await Promise.all([
+      hook("Cancel", { prompt_id: "P2", source: "user", reason: "stop" }),
+      hook("End", { prompt_id: "P1", reason: "other" }),
+      hook("Input", { notification_type: "permission_prompt", message: "Claude needs your permission" }),
+    ]);
+    assert.ok(codes.every((c) => c.code === 0));
+    assert.equal(fs.readFileSync(h.file("hold"), "utf8"), hold, "the hold and its start survive");
+    assert.equal(fs.existsSync(h.file("timer")), false, "the interrupted turn ended");
+    assert.equal(fs.existsSync(h.file("ended")), false, "the stale SessionEnd ended nothing");
+    assert.equal(fs.existsSync(h.file("lock")), false);
+    await play(h, [["start", 1200, "P3"], ["stop", 1205, [], "P3"]]);
+    assert.deepEqual(h.sent, [DONE("20m 5s")]);
   }
 });
 

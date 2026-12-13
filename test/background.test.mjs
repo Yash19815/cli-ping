@@ -237,15 +237,17 @@ test("#10 permission and question alerts are delivered during a wait without end
   assert.equal(h.sent.length, 3);
 });
 
-test("#10 StopFailure during a wait reports the error with the original duration and ends the task", async (t) => {
+// Round 3: a failed turn, like an interrupted one, does not stop background shells. The error reports its own
+// turn; the hold keeps the task's start until a Stop reports the work finished (earlier candidates ended the task).
+test("#10 StopFailure during a wait reports the failed turn and keeps the task held", async (t) => {
   const h = harness(t);
   await h.start("s", 0);
   await h.stop("s", [shell("a")], 10 * S);
   await h.start("s", 30 * S);
   const r = await h.ev("Error", { session_id: "s", hook_event_name: "StopFailure", error: "rate_limit" }, 72 * S);
   assert.equal(r.sent, true);
-  assert.match(h.bodies()[0], /1m 12s/);
-  assert.equal(fs.existsSync(h.stateFile("s", "hold")), false);
+  assert.match(h.bodies()[0], /after 42s/);
+  assert.equal(fs.existsSync(h.stateFile("s", "hold")), true);
 });
 
 for (const [name, fields] of [

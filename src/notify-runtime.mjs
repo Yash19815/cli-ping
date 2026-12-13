@@ -479,10 +479,10 @@ function readJson(file) {
  * End a held task at its original start: later repeats of this completion see
  * the same turn. Ordered so a crash part-way leaves the hold, which a redelivered event closes.
  */
-function closeHold(hold, holdFile, timerFile, lastFile) {
+function closeHold(hold, holdFile, timerFile, lastFile, prompt = "") {
   const start = Number.isFinite(hold.start) ? hold.start : null;
   try {
-    if (start !== null) writeFileAtomic(lastFile, String(start));
+    if (start !== null) writeFileAtomic(lastFile, prompt ? `${start}\n${prompt}` : String(start)); // keeps the latest turn's id
     fs.rmSync(timerFile, { force: true });
     fs.rmSync(holdFile, { force: true });
   } catch {
@@ -491,12 +491,15 @@ function closeHold(hold, holdFile, timerFile, lastFile) {
   return start;
 }
 
-/** The running turn: { start, prompt } ("" when the agent gives no prompt_id), or null. */
+/**
+ * A turn record: { start, prompt, cancelled } ("" when the agent gives no prompt_id), or null.
+ * The timer is the running turn; `last` is the latest turn that ended (an Interrupt marks it cancelled).
+ */
 function readTurn(file) {
   try {
-    const [ms, prompt = ""] = fs.readFileSync(file, "utf8").split("\n");
+    const [ms, prompt = "", mark = ""] = fs.readFileSync(file, "utf8").split("\n");
     const start = Number(ms.trim());
-    return { start: Number.isFinite(start) ? start : null, prompt: prompt.trim() };
+    return { start: Number.isFinite(start) ? start : null, prompt: prompt.trim(), cancelled: mark.trim() === "cancelled" };
   } catch {
     return null;
   }
@@ -889,31 +892,50 @@ export async function notifyEvent({
   };
 
   // Claude Code session lifecycle (docs/V2.0.1_INVESTIGATION.md, "Session lifecycle model").
-  // State is per session; prompt_id names the turn (every turn, automatic ones included).
+  // Three owners, each changed only by events that can be attributed to it: the turn (timer; prompt_id names
+  // every turn, automatic wakes included), the held background work (hold; it spans turns and has no upstream
+  // id) and the session (ended marker).
   const claude = agentId === "claude" && !!ev.sessionId;
   const holdFile = claude ? path.join(stateDir, `${key}.hold`) : "";
   const endedFile = claude ? path.join(stateDir, `${key}.ended`) : "";
   const promptId = claude && typeof data?.prompt_id === "string" && /^[A-Za-z0-9-]{1,64}$/.test(data.prompt_id) ? data.prompt_id : "";
   const early = (reason) => ({ early: { reason } });
+  // `turn_started_ms` present (even null): the caller already ended the turn, see endTurn().
+  const given = isObj(data) && "turn_started_ms" in data ? { turnStart: Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null } : null;
+  // The start an alert of this turn reports: the running turn's, else the latest ended turn's (a repeat).
+  const startOf = (timer) => (timer ? timer.start : readMs(lastFile));
 
   // One hook process at a time per session reads and changes its state; none changes it without the lock.
   let state = withSessionLock(path.join(stateDir, `${key}.lock`), () => {
     const timer = readTurn(timerFile);
+    // The latest turn that started: running, or else the one that ended last.
+    const latest = timer ?? readTurn(lastFile);
     // A terminal event changes the running turn only if it can belong to it.
     const ownsTurn = !timer || sameTurn(timer.prompt, promptId);
     if (ev.kind === "end") {
-      // The session is over (exit, /clear, /resume): a held task ends unannounced. The
-      // running turn is removed only when prompt_id proves it is this session's last turn:
-      // a late SessionEnd must not erase a newer prompt's clock.
+      // SessionEnd carries the session's latest prompt_id. Naming another turn than the latest started one, it
+      // is late (an older turn's) and changes nothing: not the hold, not the clock, not the session.
+      if (latest && !sameTurn(latest.prompt, promptId)) return early("stale_event");
+      // The session is over (exit, /clear, /resume): a held task ends unannounced. The running
+      // turn is removed only when prompt_id proves it is that turn.
       if (holdFile) fs.rmSync(holdFile, { force: true });
       if (timer && promptId && timer.prompt === promptId) fs.rmSync(timerFile, { force: true });
       if (endedFile) writeFileAtomic(endedFile, String(nowMs));
       return early("session_ended");
     }
     if (ev.kind === "cancel") {
-      // Interrupt (Esc): the turn is over with no Stop. It cancels the task it belongs to, held part included.
+      // Interrupt ends its turn with no Stop, and nothing more: background work keeps running (observed live),
+      // so a hold keeps its start and the next Stop's background_tasks decides. Interrupt carries no background
+      // metadata, so it never starts a hold either. The ended turn is marked so a late Stop of it is stale.
       if (!ownsTurn) return early("stale_event");
-      for (const f of [holdFile, timerFile]) if (f) fs.rmSync(f, { force: true });
+      if (timer) {
+        try {
+          writeFileAtomic(lastFile, `${timer.start}\n${timer.prompt}\ncancelled`);
+          fs.rmSync(timerFile, { force: true });
+        } catch {
+          // State is best effort; a redelivered Interrupt repeats this.
+        }
+      }
       return early("cancelled");
     }
     if (ev.kind === "start") {
@@ -927,13 +949,14 @@ export async function notifyEvent({
       }
       return { early: { reason: "timer_started", key } };
     }
-    if (ev.kind === "input") return { turnStart: timer?.start ?? readMs(lastFile) };
+    if (ev.kind === "input") return { turnStart: startOf(timer) };
 
     const hold = holdFile ? readJson(holdFile) : null;
     // A completion after SessionEnd, with nothing started since, belongs to the ended session.
     if (endedFile && !timer && !hold && fs.existsSync(endedFile)) return early("session_ended");
-    // A completion of an older turn leaves the newer running turn (and its task) alone.
-    if (!ownsTurn) return early("stale_event");
+    // A completion of an older turn leaves the newer running turn (and its task) alone,
+    // and a turn that an Interrupt ended gets no completion.
+    if (!ownsTurn || (!timer && promptId && latest?.cancelled && latest.prompt === promptId)) return early("stale_event");
     if (ev.kind === "done" && holdFile && config.waitForBackgroundTasks) {
       // Hold on evidence of pending work; keep an established hold when the evidence is
       // missing or malformed (unknown is not "finished"). A session that never held keeps v2.0.0 behaviour.
@@ -951,13 +974,21 @@ export async function notifyEvent({
       }
     }
     // Completion ends the turn; a repeated completion uses the ended turn's start.
-    // `turn_started_ms` present (even null): the caller already ended the turn, see endTurn().
-    if (isObj(data) && "turn_started_ms" in data) return { turnStart: Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null };
-    if (hold) return { turnStart: closeHold(hold, holdFile, timerFile, lastFile) }; // evidence of completion, a failure, or the opt-out
-    return { turnStart: claimTimer(timerFile, lastFile) ?? readMs(lastFile) };
+    if (given) return given;
+    // A Stop here is evidence the held work finished (or the opt-out). A StopFailure ends only its turn,
+    // like an Interrupt: it says nothing about the background work, which keeps the hold.
+    if (hold && ev.kind === "done") return { turnStart: closeHold(hold, holdFile, timerFile, lastFile, latest?.prompt) };
+    const turnStart = startOf(timer);
+    if (timer) claimTimer(timerFile, lastFile);
+    return { turnStart };
   });
-  // Another process owns the session's state: skip, never change it unlocked.
-  if (state === LOCK_BUSY) return finish(done({ reason: "state_busy" }));
+  if (state === LOCK_BUSY) {
+    // Another process owns the session's state: never change it unlocked. Permission and failure alerts
+    // need no change, so they still go out, timed from a read-only look at the same files: the same
+    // start, so the same identity (dedup) as when the lock is free.
+    if (ev.kind !== "input" && ev.kind !== "error") return finish(done({ reason: "state_busy" }));
+    state = (ev.kind === "error" && given) || { turnStart: startOf(readTurn(timerFile)) };
+  }
   // No state folder at all: nothing can be tracked or changed, so alerts go out untimed, as v2.0.0 did.
   if (state === LOCK_UNAVAILABLE) state = ["done", "error", "input"].includes(ev.kind) ? { turnStart: null } : early("state_unavailable");
   if (state.early) return state.early.reason === "timer_started" ? { sent: false, skipped: false, ...state.early } : finish(done(state.early));
