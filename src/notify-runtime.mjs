@@ -26,6 +26,7 @@ export const PRIORITIES = ["min", "low", "default", "high", "urgent"];
 
 const STALE_STATE_MS = 24 * 60 * 60 * 1000;
 const MAX_STATE_FILES = 500;
+const MAX_TURNS = 32; // recent prompt_ids kept per session
 const MAX_DETAIL_LEN = 240;
 const MAX_AGENT_LEN = 64;
 const MAX_HISTORY = 1000;
@@ -466,6 +467,14 @@ export function backgroundPending(data) {
   return Array.isArray(data.session_crons) && data.session_crons.some((c) => isObj(c) && c.recurring === false);
 }
 
+function readLines(file) {
+  try {
+    return fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 function readJson(file) {
   try {
     const v = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -479,10 +488,10 @@ function readJson(file) {
  * End a held task at its original start: later repeats of this completion see
  * the same turn. Ordered so a crash part-way leaves the hold, which a redelivered event closes.
  */
-function closeHold(hold, holdFile, timerFile, lastFile, prompt = "") {
+function closeHold(hold, holdFile, timerFile, lastFile) {
   const start = Number.isFinite(hold.start) ? hold.start : null;
   try {
-    if (start !== null) writeFileAtomic(lastFile, prompt ? `${start}\n${prompt}` : String(start)); // keeps the latest turn's id
+    if (start !== null) writeFileAtomic(lastFile, String(start));
     fs.rmSync(timerFile, { force: true });
     fs.rmSync(holdFile, { force: true });
   } catch {
@@ -493,7 +502,7 @@ function closeHold(hold, holdFile, timerFile, lastFile, prompt = "") {
 
 /**
  * A turn record: { start, prompt, cancelled } ("" when the agent gives no prompt_id), or null.
- * The timer is the running turn; `last` is the latest turn that ended (an Interrupt marks it cancelled).
+ * The timer is the running turn; `last` is the turn that ended last (an Interrupt marks it cancelled).
  */
 function readTurn(file) {
   try {
@@ -898,6 +907,8 @@ export async function notifyEvent({
   const claude = agentId === "claude" && !!ev.sessionId;
   const holdFile = claude ? path.join(stateDir, `${key}.hold`) : "";
   const endedFile = claude ? path.join(stateDir, `${key}.ended`) : "";
+  // The prompt_ids of the session's recent turns, oldest first: what makes a SessionEnd provably late.
+  const turnsFile = claude ? path.join(stateDir, `${key}.turns`) : "";
   const promptId = claude && typeof data?.prompt_id === "string" && /^[A-Za-z0-9-]{1,64}$/.test(data.prompt_id) ? data.prompt_id : "";
   const early = (reason) => ({ early: { reason } });
   // `turn_started_ms` present (even null): the caller already ended the turn, see endTurn().
@@ -908,14 +919,14 @@ export async function notifyEvent({
   // One hook process at a time per session reads and changes its state; none changes it without the lock.
   let state = withSessionLock(path.join(stateDir, `${key}.lock`), () => {
     const timer = readTurn(timerFile);
-    // The latest turn that started: running, or else the one that ended last.
-    const latest = timer ?? readTurn(lastFile);
+    const turns = turnsFile ? readLines(turnsFile) : [];
     // A terminal event changes the running turn only if it can belong to it.
     const ownsTurn = !timer || sameTurn(timer.prompt, promptId);
     if (ev.kind === "end") {
-      // SessionEnd carries the session's latest prompt_id. Naming another turn than the latest started one, it
-      // is late (an older turn's) and changes nothing: not the hold, not the clock, not the session.
-      if (latest && !sameTurn(latest.prompt, promptId)) return early("stale_event");
+      // Naming a turn that started before the latest one, SessionEnd is late and changes nothing: not the hold,
+      // not the clock, not the session. An id no turn carried is not older (ids are unordered): a local
+      // command such as /exit or /clear gets one without a UserPromptSubmit (observed live).
+      if (promptId && turns.includes(promptId) && turns.at(-1) !== promptId) return early("stale_event");
       // The session is over (exit, /clear, /resume): a held task ends unannounced. The running
       // turn is removed only when prompt_id proves it is that turn.
       if (holdFile) fs.rmSync(holdFile, { force: true });
@@ -944,6 +955,7 @@ export async function notifyEvent({
       try {
         const keep = isObj(data) && data.preserve_existing && timer;
         if (!keep) writeFileAtomic(timerFile, promptId ? `${nowMs}\n${promptId}` : String(nowMs));
+        if (promptId && turns.at(-1) !== promptId) writeFileAtomic(turnsFile, [...turns, promptId].slice(-MAX_TURNS).join("\n"));
       } catch {
         // Timer is optional.
       }
@@ -956,7 +968,8 @@ export async function notifyEvent({
     if (endedFile && !timer && !hold && fs.existsSync(endedFile)) return early("session_ended");
     // A completion of an older turn leaves the newer running turn (and its task) alone,
     // and a turn that an Interrupt ended gets no completion.
-    if (!ownsTurn || (!timer && promptId && latest?.cancelled && latest.prompt === promptId)) return early("stale_event");
+    const lastTurn = timer ? null : readTurn(lastFile);
+    if (!ownsTurn || (promptId && lastTurn?.cancelled && lastTurn.prompt === promptId)) return early("stale_event");
     if (ev.kind === "done" && holdFile && config.waitForBackgroundTasks) {
       // Hold on evidence of pending work; keep an established hold when the evidence is
       // missing or malformed (unknown is not "finished"). A session that never held keeps v2.0.0 behaviour.
@@ -977,7 +990,7 @@ export async function notifyEvent({
     if (given) return given;
     // A Stop here is evidence the held work finished (or the opt-out). A StopFailure ends only its turn,
     // like an Interrupt: it says nothing about the background work, which keeps the hold.
-    if (hold && ev.kind === "done") return { turnStart: closeHold(hold, holdFile, timerFile, lastFile, latest?.prompt) };
+    if (hold && ev.kind === "done") return { turnStart: closeHold(hold, holdFile, timerFile, lastFile) };
     const turnStart = startOf(timer);
     if (timer) claimTimer(timerFile, lastFile);
     return { turnStart };

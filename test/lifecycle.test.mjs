@@ -108,6 +108,9 @@ const MATRIX = [
   // finishing and waking Claude; only the prompt text differs (classifying it is out of bounds). The held start is
   // kept: an inflated duration, never a lost or premature Done (V2.0.1_INVESTIGATION.md, N3).
   ["round 2 fixture 23 (corrected): an unannounced cancellation is indistinguishable from a wake; the held start is kept", [["start", 0], ["stop", 2, ["a"]], ["start", 600], ["stop", 612, []]], [DONE("10m 12s")], { hold: false }],
+  // Round 3 holdout H12, corrected for the same reason: it expected the Interrupt of P2 to cancel P1's held work
+  // and P3's 1 s Stop to stay filtered. P3's empty Stop is the evidence that the held work is over.
+  ["round 3 H12 (corrected): after an interrupt, the next empty Stop completes the held task at its start", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 600, "P2"], ["interrupt", 601, "P2"], ["start", 700, "P3"], ["stop", 701, [], "P3"]], [DONE("11m 41s")], { hold: false }, { minSeconds: 10 }],
   ["round 2 fixture 24 (corrected): the same sequence passes minSeconds on the held duration", [["start", 0], ["stop", 2, ["a"]], ["start", 600], ["stop", 601, []]], [DONE("10m 1s")], { hold: false }, { minSeconds: 10 }],
   // Late and out-of-order terminal events (N4)
   ["late Stop after SessionEnd does not claim completion", [["start", 0], ["stop", 2, ["a"]], ["end", 60], ["stop", 61, []]], [], { hold: false, ended: true }],
@@ -116,6 +119,10 @@ const MATRIX = [
   // Round 3 F2: a SessionEnd naming a turn older than the latest started one is stale for every state object.
   ["F2 (H10): late SessionEnd of the holding turn while a newer turn runs keeps the hold and the clock", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 300, "P2"], ["end", 301, "P1"], ["stop", 310, [], "P2"]], [DONE("5m 10s")], { hold: false, ended: false }],
   ["F2 (H11): late SessionEnd of an older turn keeps a newer task's hold", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 60, "P2"], ["stop", 62, ["a"], "P2"], ["end", 100, "P1"], ["start", 260, "P3"], ["stop", 270, [], "P3"]], [DONE("5s"), DONE("3m 30s")], { hold: false, ended: false }],
+  // Live (interactive 2.1.346): `/exit` is a local command; its SessionEnd carries a prompt_id that no
+  // UserPromptSubmit carried. Unseen is not older (ids are unordered), so it ends the session.
+  ["F2/live: SessionEnd with a prompt_id no turn carried (/exit, /clear) ends a held session", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["end", 60, "P9"]], [], { hold: false, timer: false, ended: true }],
+  ["F2/live: the same after an interrupted turn", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"], ["end", 70, "P9"], ["stop", 71, [], "P2"]], [], { hold: false, timer: false, ended: true }],
   ["F2: SessionEnd naming the latest turn still ends a held, idle session", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 60, "P2"], ["stop", 62, ["a"], "P2"], ["end", 100, "P2"], ["stop", 101, [], "P2"]], [DONE("5s")], { hold: false, ended: true }],
   ["SessionEnd of the running turn ends it (ids match)", [["start", 0, "P1"], ["end", 3, "P1"], ["stop", 4, []]], [], { timer: false, ended: true }],
   ["late Interrupt of an older turn leaves the newer turn alone", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 90, "P2"], ["interrupt", 91, "P1"], ["stop", 102, [], "P2"]], [DONE("5s"), DONE("12s")], { timer: false }],
