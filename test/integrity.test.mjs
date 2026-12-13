@@ -59,6 +59,26 @@ test("IR-02: protection grants the current SID, SYSTEM and Administrators by SID
   assert.deepEqual(leftovers(dir), []);
 });
 
+test("IR-02: the built-in Administrator's own entry (SDDL LA) is kept; only other trustees are removed", () => {
+  // CI runners run as RID 500, which SDDL writes as LA: round 4's first fix removed it as a stranger.
+  const dir = tmpDir();
+  const f = path.join(dir, "x");
+  fs.writeFileSync(f, "");
+  const admin = "S-1-5-21-1-2-3-500";
+  const calls = [];
+  const run = (exe, args) => {
+    calls.push([exe, ...args]);
+    if (exe === "whoami.exe") return { status: 0, stdout: `"host\\admin","${admin}"\r\n` };
+    if (args.includes("/save")) {
+      fs.writeFileSync(args[args.indexOf("/save") + 1], "x\r\nD:PAI(A;;FA;;;LA)(A;;FA;;;SY)(A;;FA;;;BA)\r\n", "utf16le");
+      return { status: 0 };
+    }
+    return { status: 0 };
+  };
+  protectPrivateFile(f, { run });
+  assert.deepEqual(calls.filter((c) => c.includes("/remove:g")), []);
+});
+
 test("IR-02: SID lookup failure, denied/unsupported ACL update and failed verification all refuse", () => {
   const dir = tmpDir();
   const f = path.join(dir, "x");

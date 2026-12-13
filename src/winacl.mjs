@@ -56,17 +56,19 @@ export function parseDacl(sddl) {
  * True only for a protected DACL whose allow entries name nobody but the user,
  * SYSTEM and Administrators, and which gives the user full control.
  */
+// SDDL writes the built-in Administrator account (RID 500) as LA.
+const isUser = (t, userSid) => t === userSid || (t === "LA" && /-500$/.test(userSid));
+const isOwnerTrustee = (t, userSid) => isUser(t, userSid) || t === SYSTEM_SID || t === ADMINS_SID;
+
 export function isPrivateDacl(sddl, userSid) {
   const dacl = parseDacl(sddl);
   if (!dacl || !dacl.protected) return false;
-  // SDDL writes the built-in Administrator account (RID 500) as LA.
-  const isUser = (t) => t === userSid || (t === "LA" && /-500$/.test(userSid));
   let userFull = false;
   for (const ace of dacl.aces) {
     if (ace.type === "D") continue; // deny entries only narrow access
     if (ace.type !== "A") return false;
-    if (!isUser(ace.trustee) && ace.trustee !== SYSTEM_SID && ace.trustee !== ADMINS_SID) return false;
-    if (isUser(ace.trustee) && ace.rights === "FA") userFull = true;
+    if (!isOwnerTrustee(ace.trustee, userSid)) return false;
+    if (isUser(ace.trustee, userSid) && ace.rights === "FA") userFull = true;
   }
   return userFull;
 }
@@ -99,7 +101,7 @@ export function protectPrivateFile(file, { run = runSystemTool } = {}) {
   // /grant:r keeps other explicit entries, such as the logon-session and OWNER RIGHTS entries some
   // tokens' default DACL gives a new file: remove them, which only narrows access to this new file.
   let sddl = readDacl(file, { run });
-  const extra = (parseDacl(sddl)?.aces ?? []).filter((a) => a.type === "A" && ![sid, SYSTEM_SID, ADMINS_SID].includes(a.trustee));
+  const extra = (parseDacl(sddl)?.aces ?? []).filter((a) => a.type === "A" && !isOwnerTrustee(a.trustee, sid));
   for (const a of extra) run("icacls.exe", [file, "/remove:g", `*${TRUSTEE_SIDS[a.trustee] || a.trustee}`, "/Q"]);
   if (extra.length) sddl = readDacl(file, { run });
   if (!sddl || !isPrivateDacl(sddl, sid)) throw new PrivateFileError(hint);
