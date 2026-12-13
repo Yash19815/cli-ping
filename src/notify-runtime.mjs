@@ -398,7 +398,7 @@ export function pruneState(stateDir, nowMs) {
   }
   files.sort((a, b) => a.mtime - b.mtime);
   // Running turns and in-flight sends are removed only once stale, never to cap the count.
-  const active = (f) => /\.(timer|inflight|hold|lock|recover)$/.test(f.full);
+  const active = (f) => /\.(timer|inflight|hold|lock|recover|turns)$/.test(f.full);
   let removed = 0;
   files.forEach((f, i) => {
     if (nowMs - f.mtime > STALE_STATE_MS || (i < files.length - MAX_STATE_FILES && !active(f))) {
@@ -513,9 +513,6 @@ function readTurn(file) {
     return null;
   }
 }
-
-/** Two turn ids name different turns only when both are known. */
-const sameTurn = (a, b) => !a || !b || a === b;
 
 const pauseBriefly = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
 
@@ -907,7 +904,7 @@ export async function notifyEvent({
   const claude = agentId === "claude" && !!ev.sessionId;
   const holdFile = claude ? path.join(stateDir, `${key}.hold`) : "";
   const endedFile = claude ? path.join(stateDir, `${key}.ended`) : "";
-  // The prompt_ids of the session's recent turns, oldest first: what makes a SessionEnd provably late.
+  // The prompt_ids of the session's recent turns, oldest first: what makes an event provably late.
   const turnsFile = claude ? path.join(stateDir, `${key}.turns`) : "";
   const promptId = claude && typeof data?.prompt_id === "string" && /^[A-Za-z0-9-]{1,64}$/.test(data.prompt_id) ? data.prompt_id : "";
   const early = (reason) => ({ early: { reason } });
@@ -920,13 +917,13 @@ export async function notifyEvent({
   let state = withSessionLock(path.join(stateDir, `${key}.lock`), () => {
     const timer = readTurn(timerFile);
     const turns = turnsFile ? readLines(turnsFile) : [];
-    // A terminal event changes the running turn only if it can belong to it.
-    const ownsTurn = !timer || sameTurn(timer.prompt, promptId);
+    // A terminal event is late only when it names a turn that started before the latest one; then it changes
+    // nothing (turn, hold or session). prompt_ids are unordered, so an id no prompt carried is not older. Live:
+    // /exit and /clear give SessionEnd a fresh id, and a message queued with Ctrl+Enter submits with the
+    // interrupted turn's id and stops with a new one.
+    const late = !!promptId && turns.includes(promptId) && turns.at(-1) !== promptId;
     if (ev.kind === "end") {
-      // Naming a turn that started before the latest one, SessionEnd is late and changes nothing: not the hold,
-      // not the clock, not the session. An id no turn carried is not older (ids are unordered): a local
-      // command such as /exit or /clear gets one without a UserPromptSubmit (observed live).
-      if (promptId && turns.includes(promptId) && turns.at(-1) !== promptId) return early("stale_event");
+      if (late) return early("stale_event");
       // The session is over (exit, /clear, /resume): a held task ends unannounced. The running
       // turn is removed only when prompt_id proves it is that turn.
       if (holdFile) fs.rmSync(holdFile, { force: true });
@@ -938,7 +935,7 @@ export async function notifyEvent({
       // Interrupt ends its turn with no Stop, and nothing more: background work keeps running (observed live),
       // so a hold keeps its start and the next Stop's background_tasks decides. Interrupt carries no background
       // metadata, so it never starts a hold either. The ended turn is marked so a late Stop of it is stale.
-      if (!ownsTurn) return early("stale_event");
+      if (late) return early("stale_event");
       if (timer) {
         try {
           writeFileAtomic(lastFile, `${timer.start}\n${timer.prompt}\ncancelled`);
@@ -969,7 +966,7 @@ export async function notifyEvent({
     // A completion of an older turn leaves the newer running turn (and its task) alone,
     // and a turn that an Interrupt ended gets no completion.
     const lastTurn = timer ? null : readTurn(lastFile);
-    if (!ownsTurn || (promptId && lastTurn?.cancelled && lastTurn.prompt === promptId)) return early("stale_event");
+    if (late || (promptId && lastTurn?.cancelled && lastTurn.prompt === promptId)) return early("stale_event");
     if (ev.kind === "done" && holdFile && config.waitForBackgroundTasks) {
       // Hold on evidence of pending work; keep an established hold when the evidence is
       // missing or malformed (unknown is not "finished"). A session that never held keeps v2.0.0 behaviour.

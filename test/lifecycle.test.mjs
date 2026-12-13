@@ -123,6 +123,11 @@ const MATRIX = [
   // UserPromptSubmit carried. Unseen is not older (ids are unordered), so it ends the session.
   ["F2/live: SessionEnd with a prompt_id no turn carried (/exit, /clear) ends a held session", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["end", 60, "P9"]], [], { hold: false, timer: false, ended: true }],
   ["F2/live: the same after an interrupted turn", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["interrupt", 61, "P2"], ["end", 70, "P9"], ["stop", 71, [], "P2"]], [], { hold: false, timer: false, ended: true }],
+  // Live (interactive 2.1.346, Ctrl+Enter): the turn ends with no Interrupt and no Stop; the queued message
+  // submits with the interrupted turn's prompt_id and stops with a new one. Different is not older.
+  ["live Ctrl+Enter: the queued message's Stop carries a new id; its Done is sent with its own duration", [["start", 0, "P1"], ["start", 10, "P1"], ["stop", 30, [], "P3"]], [DONE("20s")], { timer: false }],
+  ["live Ctrl+Enter during a hold: the queued message's empty Stop completes the task at its start", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 4, "P2"], ["start", 8, "P2"], ["stop", 28, [], "P3"]], [DONE("28s")], { hold: false }],
+  ["a late Stop of a known earlier turn cannot close a newer task's hold", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 60, "P2"], ["stop", 62, ["a"], "P2"], ["stop", 63, [], "P1"], ["start", 900, "P3"], ["stop", 905, [], "P3"]], [DONE("5s"), DONE("14m 5s")], { hold: false }],
   ["F2: SessionEnd naming the latest turn still ends a held, idle session", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 60, "P2"], ["stop", 62, ["a"], "P2"], ["end", 100, "P2"], ["stop", 101, [], "P2"]], [DONE("5s")], { hold: false, ended: true }],
   ["SessionEnd of the running turn ends it (ids match)", [["start", 0, "P1"], ["end", 3, "P1"], ["stop", 4, []]], [], { timer: false, ended: true }],
   ["late Interrupt of an older turn leaves the newer turn alone", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 90, "P2"], ["interrupt", 91, "P1"], ["stop", 102, [], "P2"]], [DONE("5s"), DONE("12s")], { timer: false }],
