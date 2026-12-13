@@ -26,13 +26,11 @@ export const PRIORITIES = ["min", "low", "default", "high", "urgent"];
 
 const STALE_STATE_MS = 24 * 60 * 60 * 1000;
 const MAX_STATE_FILES = 500;
-const MAX_TURNS = 32; // recent prompt_ids kept per session
 const MAX_DETAIL_LEN = 240;
 const MAX_AGENT_LEN = 64;
 const MAX_HISTORY = 1000;
-// A state transition takes milliseconds; a lock this old belongs to a crashed hook.
-// A lock is recovered when its owner process is gone; the age bound is only a
-// backstop for a reused pid (hook processes live seconds, not minutes).
+// A lock is recovered when its owner process is gone. Age never overrides a live owner (a paused
+// owner and a reused pid look the same); it recovers only a lock whose record names no owner.
 const LOCK_STALE_MS = 10 * 60 * 1000;
 const LOCK_WAIT_MS = 5 * 1000;
 /** withSessionLock results when the callback did not run. */
@@ -401,6 +399,8 @@ export function pruneState(stateDir, nowMs) {
   const active = (f) => /\.(timer|inflight|hold|lock|recover|turns)$/.test(f.full);
   let removed = 0;
   files.forEach((f, i) => {
+    const owner = f.full.endsWith(".lock") ? readLock(f.full, nowMs)?.pid : undefined;
+    if (Number.isInteger(owner) && owner > 0 && processAlive(owner)) return; // never take a live owner's lock
     if (nowMs - f.mtime > STALE_STATE_MS || (i < files.length - MAX_STATE_FILES && !active(f))) {
       try {
         fs.unlinkSync(f.full);
@@ -575,7 +575,9 @@ function recoverLock(lockFile, raw, staleMs) {
  * process never interleaves with another's. `fn` never runs without the lock:
  * LOCK_BUSY when a live owner keeps it past `waitMs`, LOCK_UNAVAILABLE when the
  * state folder cannot hold one. A lock whose recorded owner process is gone is
- * recovered at once; age alone recovers it only past `staleMs` (pid reuse).
+ * recovered at once; age recovers it (past `staleMs`) only when no owner is recorded.
+ * shortcut: a crashed owner whose pid is reused keeps the lock until that process exits;
+ * permission and failure alerts still go out meanwhile. Upgrade if Node exposes process start times.
  */
 export function withSessionLock(
   lockFile,
@@ -592,7 +594,7 @@ export function withSessionLock(
       // EPERM/EBUSY: Windows reports a lock file that is being deleted this way.
       if (!["EEXIST", "EPERM", "EBUSY"].includes(err.code)) return LOCK_UNAVAILABLE;
       const seen = readLock(lockFile, now());
-      const gone = seen && (seen.ageMs > staleMs || (Number.isInteger(seen.pid) && seen.pid > 0 && !alive(seen.pid)));
+      const gone = seen && (Number.isInteger(seen.pid) && seen.pid > 0 ? !alive(seen.pid) : seen.ageMs > staleMs);
       if (gone && recoverLock(lockFile, seen.raw, staleMs)) continue;
       if (now() >= deadline) return LOCK_BUSY;
       pause();
@@ -622,6 +624,8 @@ export function eventIdentity(ev, data, turnStart) {
   const d = isObj(data) ? data : {};
   const parts = [ev.kind, turnStart ?? ""];
   for (const k of REQUEST_ID_KEYS) parts.push(scalar(d[k]) ? String(d[k]) : "");
+  // A turn's completion or failure is its own: two turns can report the same start (round 4 G4).
+  if (ev.kind !== "input") parts.push(scalar(d.prompt_id) ? String(d.prompt_id) : "");
   if (ev.kind === "input") {
     for (const k of ["notification_type", "message", "title", "tool_name"]) parts.push(typeof d[k] === "string" ? d[k] : "");
     parts.push(d.tool_input === undefined ? "" : JSON.stringify(d.tool_input));
@@ -904,7 +908,9 @@ export async function notifyEvent({
   const claude = agentId === "claude" && !!ev.sessionId;
   const holdFile = claude ? path.join(stateDir, `${key}.hold`) : "";
   const endedFile = claude ? path.join(stateDir, `${key}.ended`) : "";
-  // The prompt_ids of the session's recent turns, oldest first: what makes an event provably late.
+  // Every prompt_id the session's turns carried, oldest first: what makes an event provably late. Append-only
+  // and never truncated, so a turn seen long ago stays known (round 4 G1); one short line per prompt, pruned
+  // with the session's other state after a day without events.
   const turnsFile = claude ? path.join(stateDir, `${key}.turns`) : "";
   const promptId = claude && typeof data?.prompt_id === "string" && /^[A-Za-z0-9-]{1,64}$/.test(data.prompt_id) ? data.prompt_id : "";
   const early = (reason) => ({ early: { reason } });
@@ -912,22 +918,29 @@ export async function notifyEvent({
   const given = isObj(data) && "turn_started_ms" in data ? { turnStart: Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null } : null;
   // The start an alert of this turn reports: the running turn's, else the latest ended turn's (a repeat).
   const startOf = (timer) => (timer ? timer.start : readMs(lastFile));
+  // A terminal event is late only when it names a turn that started before the latest one; then it changes
+  // nothing (turn, hold or session). prompt_ids are unordered, so an id no prompt carried is not older. Live:
+  // /exit and /clear give SessionEnd a fresh id, and a message queued with Ctrl+Enter submits with the
+  // interrupted turn's id and stops with a new one.
+  const isLate = (turns) => !!promptId && turns.includes(promptId) && turns.at(-1) !== promptId;
+  // A turn that an Interrupt ended gets no completion.
+  const wasCancelled = (timer) => {
+    const lastTurn = timer ? null : readTurn(lastFile);
+    return !!promptId && !!lastTurn?.cancelled && lastTurn.prompt === promptId;
+  };
+  const remember = () => fs.appendFileSync(turnsFile, `\n${promptId}`, { mode: 0o600 });
 
   // One hook process at a time per session reads and changes its state; none changes it without the lock.
   let state = withSessionLock(path.join(stateDir, `${key}.lock`), () => {
     const timer = readTurn(timerFile);
     const turns = turnsFile ? readLines(turnsFile) : [];
-    // A terminal event is late only when it names a turn that started before the latest one; then it changes
-    // nothing (turn, hold or session). prompt_ids are unordered, so an id no prompt carried is not older. Live:
-    // /exit and /clear give SessionEnd a fresh id, and a message queued with Ctrl+Enter submits with the
-    // interrupted turn's id and stops with a new one.
-    const late = !!promptId && turns.includes(promptId) && turns.at(-1) !== promptId;
+    const late = isLate(turns);
     if (ev.kind === "end") {
       if (late) return early("stale_event");
-      // The session is over (exit, /clear, /resume): a held task ends unannounced. The running
-      // turn is removed only when prompt_id proves it is that turn.
+      // The session is over (exit, /clear, /resume): a held task and the running turn end unannounced, and
+      // nothing completes until a new Start (round 4 G2: a surviving timer let a late Stop bypass the end).
       if (holdFile) fs.rmSync(holdFile, { force: true });
-      if (timer && promptId && timer.prompt === promptId) fs.rmSync(timerFile, { force: true });
+      fs.rmSync(timerFile, { force: true });
       if (endedFile) writeFileAtomic(endedFile, String(nowMs));
       return early("session_ended");
     }
@@ -952,7 +965,7 @@ export async function notifyEvent({
       try {
         const keep = isObj(data) && data.preserve_existing && timer;
         if (!keep) writeFileAtomic(timerFile, promptId ? `${nowMs}\n${promptId}` : String(nowMs));
-        if (promptId && turns.at(-1) !== promptId) writeFileAtomic(turnsFile, [...turns, promptId].slice(-MAX_TURNS).join("\n"));
+        if (promptId && turns.at(-1) !== promptId) remember();
       } catch {
         // Timer is optional.
       }
@@ -963,10 +976,8 @@ export async function notifyEvent({
     const hold = holdFile ? readJson(holdFile) : null;
     // A completion after SessionEnd, with nothing started since, belongs to the ended session.
     if (endedFile && !timer && !hold && fs.existsSync(endedFile)) return early("session_ended");
-    // A completion of an older turn leaves the newer running turn (and its task) alone,
-    // and a turn that an Interrupt ended gets no completion.
-    const lastTurn = timer ? null : readTurn(lastFile);
-    if (late || (promptId && lastTurn?.cancelled && lastTurn.prompt === promptId)) return early("stale_event");
+    // A completion of an older turn leaves the newer running turn (and its task) alone.
+    if (late || wasCancelled(timer)) return early("stale_event");
     if (ev.kind === "done" && holdFile && config.waitForBackgroundTasks) {
       // Hold on evidence of pending work; keep an established hold when the evidence is
       // missing or malformed (unknown is not "finished"). A session that never held keeps v2.0.0 behaviour.
@@ -995,9 +1006,19 @@ export async function notifyEvent({
   if (state === LOCK_BUSY) {
     // Another process owns the session's state: never change it unlocked. Permission and failure alerts
     // need no change, so they still go out, timed from a read-only look at the same files: the same
-    // start, so the same identity (dedup) as when the lock is free.
+    // start, so the same identity (dedup) as when the lock is free, and the same stale-event rule (G4).
+    // A skipped Start still records its prompt_id: an append-only fact, so its late events stay late (A25).
+    if (ev.kind === "start" && promptId) {
+      try {
+        remember();
+      } catch {
+        // Best effort, like the timer.
+      }
+    }
     if (ev.kind !== "input" && ev.kind !== "error") return finish(done({ reason: "state_busy" }));
-    state = (ev.kind === "error" && given) || { turnStart: startOf(readTurn(timerFile)) };
+    const timer = readTurn(timerFile);
+    if (ev.kind === "error" && !given && (isLate(readLines(turnsFile)) || wasCancelled(timer))) return finish(done({ reason: "stale_event" }));
+    state = (ev.kind === "error" && given) || { turnStart: startOf(timer) };
   }
   // No state folder at all: nothing can be tracked or changed, so alerts go out untimed, as v2.0.0 did.
   if (state === LOCK_UNAVAILABLE) state = ["done", "error", "input"].includes(ev.kind) ? { turnStart: null } : early("state_unavailable");

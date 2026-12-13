@@ -16,7 +16,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { LOCK_BUSY, LOCK_UNAVAILABLE, notifyEvent, sessionKey, withSessionLock } from "../src/notify-runtime.mjs";
+import { LOCK_BUSY, LOCK_UNAVAILABLE, notifyEvent, pruneState, sessionKey, withSessionLock } from "../src/notify-runtime.mjs";
 
 const S = 1000;
 const RUNTIME = fileURLToPath(new URL("../src/notify-runtime.mjs", import.meta.url));
@@ -114,7 +114,11 @@ const MATRIX = [
   ["round 2 fixture 24 (corrected): the same sequence passes minSeconds on the held duration", [["start", 0], ["stop", 2, ["a"]], ["start", 600], ["stop", 601, []]], [DONE("10m 1s")], { hold: false }, { minSeconds: 10 }],
   // Late and out-of-order terminal events (N4)
   ["late Stop after SessionEnd does not claim completion", [["start", 0], ["stop", 2, ["a"]], ["end", 60], ["stop", 61, []]], [], { hold: false, ended: true }],
-  ["late SessionEnd keeps a newer prompt's clock (no ids)", [["start", 0], ["stop", 2, ["a"]], ["start", 90], ["end", 91], ["stop", 102, []]], [DONE("12s")], { hold: false, timer: false }],
+  // Round 4 G2 (corrected; was "late SessionEnd keeps a newer prompt's clock (no ids)", expecting 12s): without
+  // ids nothing shows the End is late, and an accepted End is terminal until a new Start.
+  ["SessionEnd without ids ends the running turn too; its Stop is silent", [["start", 0], ["stop", 2, ["a"]], ["start", 90], ["end", 91], ["stop", 102, []]], [], { hold: false, timer: false, ended: true }],
+  ["G2 (A14): an accepted SessionEnd with a fresh id ends the running turn; its late Stop is silent, the next turn is timed alone", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"], ["end", 65, "P99"], ["stop", 72, [], "P2"], ["start", 90, "P3"], ["stop", 102, [], "P3"]], [DONE("12s")], { hold: false, timer: false, ended: false }],
+  ["G2 (A15): a SessionEnd without prompt_id ends the running turn", [["start", 0, "P1"], ["end", 5], ["stop", 12, [], "P1"]], [], { timer: false, ended: true }],
   ["late SessionEnd of an older turn keeps the newer turn running (ids)", [["start", 0, "P1"], ["stop", 5, [], "P1"], ["start", 90, "P2"], ["end", 91, "P1"], ["stop", 102, [], "P2"]], [DONE("5s"), DONE("12s")], { timer: false }],
   // Round 3 F2: a SessionEnd naming a turn older than the latest started one is stale for every state object.
   ["F2 (H10): late SessionEnd of the holding turn while a newer turn runs keeps the hold and the clock", [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 300, "P2"], ["end", 301, "P1"], ["stop", 310, [], "P2"]], [DONE("5m 10s")], { hold: false, ended: false }],
@@ -150,6 +154,27 @@ for (const [name, steps, bodies, after, cfg] of MATRIX) {
       if (after[ext] !== undefined) assert.equal(fs.existsSync(h.file(want)), after[ext], `${ext} file after: ${name}`);
     }
   });
+}
+
+// Round 4 G1 (A13): a turn seen long ago stays known. With a 32-entry history its late events regained authority.
+for (const n of [33, 70]) {
+  for (const kind of ["stop", "end", "interrupt", "fail"]) {
+    test(`lifecycle: G1 a late ${kind} of a turn ${n} turns back changes nothing`, async (t) => {
+      const h = harness(t, { minSeconds: 10 });
+      const steps = [["start", 0, "P1"], ["stop", 2, ["a"], "P1"]];
+      for (let k = 2; k < n + 2; k++) steps.push(["start", k * 3, `P${k}`], ["stop", k * 3 + 1, ["a"], `P${k}`]);
+      steps.push(["start", 500, "PN"]);
+      await play(h, steps);
+      const snap = () => ["hold", "timer", "ended"].map((e) => (fs.existsSync(h.file(e)) ? fs.readFileSync(h.file(e), "utf8") : null));
+      const before = snap();
+      const step = kind === "stop" ? ["stop", 501, [], "P1"] : [kind, 501, "P1"];
+      const [r] = await play(h, [step]);
+      assert.equal(r.reason, "stale_event");
+      assert.deepEqual(snap(), before);
+      await play(h, [["stop", 505, ["a"], "PN"], ["start", 900, "PW"], ["stop", 905, [], "PW"]]);
+      assert.deepEqual(h.sent, [DONE("15m 5s")], "the real completion keeps the original start");
+    });
+  }
 }
 
 test("lifecycle: a second session is isolated from the first one's hold, interrupt and end", async (t) => {
@@ -209,15 +234,40 @@ test("lock: a fresh lock whose owner process is gone is recovered at once", (t) 
   assert.equal(fs.existsSync(lock), false, "released after use");
 });
 
-test("lock: age alone does not recover a live owner's lock until the reuse backstop", (t) => {
+// Round 4 G3: age cannot tell a paused owner from a reused pid, so it never overrides a live owner.
+test("lock: age alone never recovers a live owner's lock; only an owner-less record has the age backstop", (t) => {
   const lock = path.join(tmpDir(t), "k.lock");
   fs.writeFileSync(lock, lockBody(1234));
-  const old = (Date.now() - 60 * S) / 1000;
-  fs.utimesSync(lock, old, old);
-  assert.equal(withSessionLock(lock, () => assert.fail("must not run"), { waitMs: 0, alive: () => true }), LOCK_BUSY);
-  const ancient = (Date.now() - 11 * 60 * S) / 1000;
+  const ancient = (Date.now() - 48 * 3600 * S) / 1000;
   fs.utimesSync(lock, ancient, ancient);
-  assert.equal(withSessionLock(lock, () => "ran", { waitMs: 0, alive: () => true }), "ran", "pid reuse backstop after 10 min");
+  assert.equal(withSessionLock(lock, () => assert.fail("must not run"), { waitMs: 0, alive: () => true }), LOCK_BUSY);
+  fs.writeFileSync(lock, "{garbled");
+  fs.utimesSync(lock, ancient, ancient);
+  assert.equal(withSessionLock(lock, () => "ran", { waitMs: 0, alive: () => true }), "ran", "no owner to ask: the age backstop applies");
+});
+
+test("lock: G3 (A24) a live owner paused past the backstop keeps exclusion; a nested contender does not run", (t) => {
+  const lock = path.join(tmpDir(t), "k.lock");
+  let nested = false;
+  withSessionLock(lock, () => {
+    const d = new Date(Date.now() - 601 * S);
+    fs.utimesSync(lock, d, d);
+    assert.equal(withSessionLock(lock, () => (nested = true), { waitMs: 0 }), LOCK_BUSY);
+  });
+  assert.equal(nested, false);
+});
+
+test("lock: G3 state pruning never removes a live owner's lock, however old", (t) => {
+  const dir = tmpDir(t);
+  const live = path.join(dir, "a.lock");
+  const dead = path.join(dir, "b.lock");
+  fs.writeFileSync(live, lockBody(process.pid));
+  fs.writeFileSync(dead, lockBody(2 ** 22 + 12345));
+  const ancient = (Date.now() - 48 * 3600 * S) / 1000;
+  for (const f of [live, dead]) fs.utimesSync(f, ancient, ancient);
+  pruneState(dir, Date.now());
+  assert.ok(fs.existsSync(live), "kept: its owner is alive");
+  assert.equal(fs.existsSync(dead), false, "stale and owner gone: pruned");
 });
 
 test("lock: recovery removes only the lock it judged stale, never a newer owner's lock", (t) => {
@@ -295,6 +345,46 @@ test("lock: contention still delivers permission and failure alerts, read-only a
   assert.equal(askAgain.reason, "duplicate");
   assert.equal(h.sent.length, 2);
   assert.ok(fs.existsSync(h.file("hold")), "the failed turn did not end the background work");
+});
+
+test("lock: G4 (A18) a late failure of a known earlier turn is stale under contention too; the genuine failure still goes out", async (t) => {
+  const h = harness(t);
+  await play(h, [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"]]);
+  fs.writeFileSync(h.file("lock"), lockBody(process.pid));
+  const [stale] = await play(h, [["fail", 65, "P1"]]);
+  fs.rmSync(h.file("lock"));
+  assert.equal(stale.reason, "stale_event");
+  const [genuine] = await play(h, [["fail", 66, "P2"]]);
+  assert.equal(genuine.sent, true, "not a duplicate of the stale one");
+  assert.deepEqual(h.sent, ["Stopped with an error (server error) after 6s"]);
+});
+
+test("lock: G4 failure alerts of different turns never share an identity, even with the same start", async (t) => {
+  const h = harness(t);
+  await play(h, [["start", 0, "P1"], ["stop", 2, ["a"], "P1"], ["start", 60, "P2"]]);
+  fs.writeFileSync(h.file("lock"), lockBody(process.pid));
+  const [unseen] = await play(h, [["fail", 65, "PX"]]); // an id no prompt carried: not provably late
+  fs.rmSync(h.file("lock"));
+  const [genuine] = await play(h, [["fail", 66, "P2"]]);
+  assert.equal(unseen.sent, true);
+  assert.equal(genuine.sent, true);
+  assert.equal(h.sent.length, 2);
+});
+
+test("lock: A25 a Start skipped under contention is still remembered, so its late Stop cannot close a newer hold", async (t) => {
+  const h = harness(t, { minSeconds: 10 });
+  await play(h, [["start", 0, "P1"]]);
+  fs.writeFileSync(h.file("lock"), lockBody(process.pid));
+  const [busy] = await play(h, [["start", 10, "P2"]]);
+  fs.rmSync(h.file("lock"));
+  assert.equal(busy.reason, "state_busy");
+  await play(h, [["start", 60, "P3"], ["stop", 62, ["a"], "P3"]]);
+  const before = fs.readFileSync(h.file("hold"), "utf8");
+  const [late] = await play(h, [["stop", 63, [], "P2"]]);
+  assert.equal(late.reason, "stale_event");
+  assert.equal(fs.readFileSync(h.file("hold"), "utf8"), before);
+  await play(h, [["start", 900, "P4"], ["stop", 905, [], "P4"]]);
+  assert.deepEqual(h.sent, [DONE("14m 5s")]);
 });
 
 test("lock: an unusable state folder still delivers alerts (v2.0.0 behaviour) and writes nothing", async (t) => {
