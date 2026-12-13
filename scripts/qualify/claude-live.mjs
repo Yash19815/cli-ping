@@ -2,6 +2,8 @@
 // Live Claude Code qualification against a local, deterministic stub of the
 // Messages API (no account, no tokens, no remote model). Runs the real
 // `claude` binary in print mode with a throwaway HOME and CLAUDE_CONFIG_DIR,
+// an environment allowlist, the scratch settings only and an empty strict MCP
+// config (the real ancestors' .mcp.json, settings and hooks never load),
 // installs the cli-ping candidate from this checkout, records every raw hook
 // payload, and checks the alerts at a local ntfy sink: how many, when (after
 // the last Stop, never while finite work runs) and with which duration.
@@ -37,10 +39,14 @@ const MARK = `cli-ping-live-${crypto.randomBytes(6).toString("hex")}`;
 const legacy = process.argv[4] === "legacy";
 
 // --- isolation: nothing may point at the real home or Claude config ----------
+// An allowlist, not a denylist: no credential or tool variable of the caller reaches the child.
 const env = Object.fromEntries(
-  Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|CLI_PING|HOME$|USERPROFILE$|APPDATA$|LOCALAPPDATA$|XDG_|CODEX_HOME$|GEMINI_CLI_HOME$|COPILOT_HOME$|PI_CODING_AGENT_DIR$)/i.test(k))
+  Object.entries(process.env).filter(([k]) => /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|LANG|TERM)$/i.test(k))
 );
 Object.assign(env, {
+  TEMP: root,
+  TMP: root,
+  TMPDIR: root,
   HOME: home,
   USERPROFILE: home,
   APPDATA: path.join(home, "AppData", "Roaming"),
@@ -165,11 +171,16 @@ for (const ev of ["UserPromptSubmit", "Stop", "StopFailure", "Notification", "Se
   (settings.hooks[ev] ||= []).push({ hooks: [{ type: "command", command: `node "${recorder.replace(/\\/g, "/")}"`, timeout: 10 }] });
 }
 fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+// Only the scratch settings and no MCP server: the working folder still has the real ancestors, whose
+// .mcp.json, settings and hooks must not load (round 4 G5).
+const emptyMcp = path.join(root, "empty-mcp.json");
+fs.writeFileSync(emptyMcp, JSON.stringify({ mcpServers: {} }));
+const ISOLATION = ["--strict-mcp-config", "--mcp-config", emptyMcp, "--settings", settingsPath, "--setting-sources", ""];
 
 // --- run ---------------------------------------------------------------------
 const t0 = Date.now();
 const run = await new Promise((resolve) => {
-  const child = spawn(exe, ["-p", `cli-ping live qualification (${scenario})`, "--permission-mode", "bypassPermissions", "--output-format", "text"], { cwd: work, env, windowsHide: true });
+  const child = spawn(exe, ["-p", `cli-ping live qualification (${scenario})`, "--permission-mode", "bypassPermissions", "--output-format", "text", ...ISOLATION], { cwd: work, env, windowsHide: true });
   let out = "";
   let err = "";
   child.stdout.on("data", (d) => (out += d));

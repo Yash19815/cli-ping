@@ -3,8 +3,9 @@
 // print mode with `--input-format stream-json`, so an Agent SDK interrupt
 // (control_request "interrupt", which fires the Interrupt hook) can be sent
 // mid-turn. Local stub model, throwaway HOME and CLAUDE_CONFIG_DIR, local
-// ntfy sink; `--strict-mcp-config` ignores any .mcp.json above the scratch
-// folder. No account, no tokens, no change to real configuration.
+// ntfy sink. An environment allowlist, the scratch settings only (empty
+// `--setting-sources`) and an empty strict MCP config keep the real ancestors'
+// .mcp.json, settings and hooks out. No account, no tokens, no change to real configuration.
 //
 //   cd <cli-ping checkout> && node scripts/qualify/claude-live-interrupt.mjs <claude-binary>
 //
@@ -37,10 +38,14 @@ const capture = path.join(root, "hook-payloads.jsonl");
 const BUILD_SECS = 25;
 
 // --- isolation: nothing may point at the real home or Claude config ----------
+// An allowlist, not a denylist: no credential or tool variable of the caller reaches the child.
 const env = Object.fromEntries(
-  Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|CLI_PING|HOME$|USERPROFILE$|APPDATA$|LOCALAPPDATA$|XDG_|CODEX_HOME$|GEMINI_CLI_HOME$|COPILOT_HOME$|PI_CODING_AGENT_DIR$)/i.test(k))
+  Object.entries(process.env).filter(([k]) => /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|LANG|TERM)$/i.test(k))
 );
 Object.assign(env, {
+  TEMP: root,
+  TMP: root,
+  TMPDIR: root,
   HOME: home,
   USERPROFILE: home,
   APPDATA: path.join(home, "AppData", "Roaming"),
@@ -146,6 +151,11 @@ for (const ev of ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", ...(i
   (settings.hooks[ev] ||= []).push({ hooks: [{ type: "command", command: `node "${recorder.replace(/\\/g, "/")}"`, timeout: 10 }] });
 }
 fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+// Only the scratch settings and no MCP server: the working folder still has the real ancestors, whose
+// .mcp.json, settings and hooks must not load (round 4 G5).
+const emptyMcp = path.join(root, "empty-mcp.json");
+fs.writeFileSync(emptyMcp, JSON.stringify({ mcpServers: {} }));
+const ISOLATION = ["--strict-mcp-config", "--mcp-config", emptyMcp, "--settings", settingsPath, "--setting-sources", ""];
 const stateDir = path.join(home, ".cli-ping", "state");
 const stateFiles = () => (fs.existsSync(stateDir) ? fs.readdirSync(stateDir).filter((f) => /\.(hold|timer|ended)$/.test(f)).map((f) => f.replace(/^.*\./, "")).sort() : []);
 const hooks = () => (fs.existsSync(capture) ? fs.readFileSync(capture, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -164,9 +174,10 @@ async function until(pred, ms) {
 const t0 = Date.now();
 const timeline = [];
 const mark = (what) => timeline.push({ atMs: Date.now() - t0, what, state: stateFiles() });
-const child = spawn(exe, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", "--strict-mcp-config"], { cwd: work, env, windowsHide: true });
+const child = spawn(exe, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", ...ISOLATION], { cwd: work, env, windowsHide: true });
 let err = "";
-child.stdout.resume();
+let sdkOut = "";
+child.stdout.on("data", (d) => (sdkOut += d));
 child.stderr.on("data", (d) => (err += d));
 const exited = new Promise((r) => child.on("close", (code) => r(code)));
 const user = (text) => child.stdin.write(`${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`);
@@ -252,6 +263,12 @@ check("exactly one Done for the build, after its final Stop, timed from the firs
 check("the next prompt keeps its own duration", () => {
   assert.equal(alerts.length, 2, JSON.stringify(alerts.map((a) => a.body)));
   assert.ok(secs(alerts[1].body) <= 3, alerts[1].body);
+});
+check("isolated: no MCP server and no configured plugin in the session's init record", () => {
+  const init = sdkOut.split("\n").map((l) => { try { return JSON.parse(l); } catch { return {}; } }).find((x) => x.type === "system" && x.subtype === "init");
+  assert.ok(init, "init record");
+  assert.deepEqual(init.mcp_servers, []);
+  assert.ok((init.plugins || []).every((p) => p.path === "builtin"), "vendor builtins only");
 });
 check("no hold or running turn is left", () => assert.ok(!stateFiles().includes("hold") && !stateFiles().includes("timer")));
 
