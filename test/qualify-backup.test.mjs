@@ -110,7 +110,8 @@ test("qualification backup (Windows): a folder without inheritable entries (as o
   fs.writeFileSync(h.settings, JSON.stringify({ model: "y" }));
   const plain = readDacl(h.settings);
   const parsed = parseDacl(plain);
-  assert.ok(!parsed.protected && parsed.aces.length && parsed.aces.every((a) => !a.flags.includes("ID")), `precondition: explicit, unprotected entries only (${plain})`);
+  // Locally this gives explicit entries only; an elevated CI account may still get inherited ones. Both must restore exactly.
+  assert.ok(!parsed.protected && parsed.aces.length, `precondition: an unprotected DACL (${plain})`);
 
   assert.equal(h.run("backup", h.dir).status, 0);
   let r = h.run("restore", h.dir);
