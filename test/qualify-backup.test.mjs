@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { MANAGED_MARKER } from "../src/adapters/shared.mjs";
 import { writeFileAtomic } from "../src/fsutil.mjs";
-import { currentUserSid, isPrivateDacl, readDacl, runSystemTool } from "../src/winacl.mjs";
+import { currentUserSid, isPrivateDacl, parseDacl, readDacl, runSystemTool } from "../src/winacl.mjs";
 
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const script = path.join(repo, "scripts", "qualify", "agent-config-backup.mjs");
@@ -98,6 +98,34 @@ test("qualification backup (Windows): a private token file stays private through
   assert.match(v.stdout, /config\.json: permissions differ/);
   assert.equal(h.run("restore", h.dir).status, 0);
   assert.equal(readDacl(h.config), before.config);
+});
+
+test("qualification backup (Windows): a folder without inheritable entries (as on CI runners) restores exactly; custom entries are never weakened", { skip: process.platform !== "win32" }, (t) => {
+  const h = scratch(t);
+  const sid = currentUserSid();
+  const dir = path.dirname(h.settings);
+  fs.rmSync(h.settings); // recreated below, after the folder stops passing entries down
+  // No (OI)(CI): new files get the process's default DACL, explicit and unprotected.
+  assert.equal(runSystemTool("icacls.exe", [dir, "/inheritance:r", "/grant:r", `*${sid}:F`, "/Q"]).status, 0);
+  fs.writeFileSync(h.settings, JSON.stringify({ model: "y" }));
+  const plain = readDacl(h.settings);
+  const parsed = parseDacl(plain);
+  assert.ok(!parsed.protected && parsed.aces.length && parsed.aces.every((a) => !a.flags.includes("ID")), `precondition: explicit, unprotected entries only (${plain})`);
+
+  assert.equal(h.run("backup", h.dir).status, 0);
+  let r = h.run("restore", h.dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(readDacl(h.settings), plain, "the default DACL is reproduced exactly");
+
+  // An explicit entry added by hand cannot be replayed without privilege: owner-only, reported.
+  const users = "*S-1-5-32-545";
+  assert.equal(runSystemTool("icacls.exe", [h.settings, "/grant", `${users}:R`, "/Q"]).status, 0);
+  assert.equal(h.run("backup", h.dir + "-2").status, 0);
+  r = h.run("restore", h.dir + "-2");
+  assert.equal(r.status, 1, "restore reports what it could not reproduce");
+  assert.match(r.stdout + r.stderr, /settings\.json/);
+  assert.ok(isPrivateDacl(readDacl(h.settings), sid), "left owner-only, never weaker than the original");
+  assert.equal(h.run("verify", h.dir + "-2").status, 1);
 });
 
 test("qualification backup (POSIX): modes are restored and checked", { skip: process.platform === "win32" }, (t) => {

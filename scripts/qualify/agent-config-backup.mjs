@@ -13,7 +13,8 @@
 // *.cli-ping.bak copies). ~/.cli-ping is covered except its live state/ folder.
 // Each file's protection is recorded too (POSIX mode and owner, Windows DACL);
 // restore writes a private file owner-only before its bytes land, recreates a
-// file whose DACL was only inherited afresh in its folder (as it was created),
+// file with an unprotected DACL (inherited, or the process default) afresh once an
+// empty probe shows a new file there gets the same DACL,
 // and verify compares protection as well as content.
 // A backup without its manifest (interrupted) is refused.
 // The backup can hold your ntfy token: it is written owner-only; delete it after restoring.
@@ -118,16 +119,30 @@ function restoreFile(e, data) {
     return;
   }
   const dacl = parseDacl(e.dacl);
-  // Only inherited entries: a file created afresh in its folder gets exactly that DACL,
-  // as the original did when it was created (resetting an existing file may differ).
-  if (dacl && !dacl.protected && dacl.aces.every((a) => a.flags.includes("ID"))) {
+  // Unprotected: the DACL came from the folder (inherited) or the process default, and a
+  // file created afresh there gets it again. An empty probe checks that before any byte lands.
+  if (dacl && !dacl.protected && freshDacl(e.file) === e.dacl) {
     writeFileAtomic(e.file, data);
     return;
   }
   writeFileAtomic(e.file, data, { mode: 0o600 }); // owner-only before the bytes land
   if (!dacl) return; // nothing recorded (no ACL support)
-  // shortcut: explicit or protected entries other than cli-ping's private DACL cannot be replayed without SeRestorePrivilege; the file stays owner-only and verify reports it.
+  // shortcut: hand-added or protected entries other than cli-ping's private DACL cannot be replayed without SeRestorePrivilege; the file stays owner-only and verify reports it.
   if (!dacl.protected || !isPrivateDacl(e.dacl, currentUserSid())) throw new Error("custom permissions (left owner-only; restore them by hand)");
+}
+
+/** The DACL a new file in the target's folder gets, from an empty probe file. */
+function freshDacl(file) {
+  const probe = path.join(path.dirname(file), `.cli-ping-probe-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.closeSync(fs.openSync(probe, "wx"));
+    return readDacl(probe);
+  } catch {
+    return null;
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
 }
 
 /** Differences between the live files and the backup; empty means restored. */
