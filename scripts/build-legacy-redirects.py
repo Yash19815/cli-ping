@@ -21,7 +21,7 @@ count = 0
 for page in destination.rglob("*.html"):
     relative = page.relative_to(destination).as_posix()
 
-    if relative == "404.html":
+    if relative in ("404.html", "google6a8cc152a0e1468a.html"):
         continue
 
     if relative.endswith("index.html"):
