@@ -10,8 +10,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-ORIGIN = "https://yash19815.github.io"
-PREFIX = "/cli-ping/"
+ORIGIN = "https://cli-ping-dev.github.io"
+PREFIX = "/"
 
 
 class Page(HTMLParser):

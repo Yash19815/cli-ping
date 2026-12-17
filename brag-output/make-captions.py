@@ -26,7 +26,7 @@ def main():
     transcript='The Waiting Game — cli-ping\nEnglish narration transcript\n\n'+'\n\n'.join(s['text'] for s in segments)+'\n'
     (MEDIA/'transcript.txt').write_text(transcript,encoding='utf-8')
     (ROOT/'transcript.txt').write_text(transcript,encoding='utf-8')
-    (ROOT/'share-copy.txt').write_text('You delegated the work. Your agent delegated the waiting. Stop watching your terminal with cli-ping.\n\nnpx cli-ping\nhttps://yash19815.github.io/cli-ping/\n',encoding='utf-8')
+    (ROOT/'share-copy.txt').write_text('You delegated the work. Your agent delegated the waiting. Stop watching your terminal with cli-ping.\n\nnpx cli-ping\nhttps://cli-ping-dev.github.io/\n',encoding='utf-8')
     print('Eight measured WebVTT cues and verbatim narration transcripts written.')
 
 if __name__=='__main__':

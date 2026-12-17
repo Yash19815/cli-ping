@@ -36,6 +36,44 @@ jobs:
         run: python -m mkdocs build --strict
       - name: Validate HTML, assets and internal links
         run: python scripts/check-site.py
+      - name: Publish to organization website
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DEPLOY_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+
+          target="$(mktemp -d)"
+          trap 'rm -rf "$target"' EXIT
+
+          git -c credential.helper= \
+            -c 'credential.helper=!gh auth git-credential' \
+            clone --branch main --single-branch \
+            https://github.com/cli-ping-dev/cli-ping-dev.github.io.git "$target"
+
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$GITHUB_WORKSPACE/site/" "$target/"
+
+          touch "$target/.nojekyll"
+
+          git -C "$target" config user.name "Yash19815"
+          git -C "$target" config user.email "115789735+Yash19815@users.noreply.github.com"
+
+          git -C "$target" add -A
+
+          if ! git -C "$target" diff --cached --quiet; then
+            git -C "$target" commit -m "Deploy cli-ping website from ${GITHUB_SHA}"
+
+            git -C "$target" \
+              -c credential.helper= \
+              -c 'credential.helper=!gh auth git-credential' \
+              push origin HEAD:main
+          fi
+
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
