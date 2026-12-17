@@ -71,7 +71,19 @@ def resolve(source, value):
 def main():
     errors = []
     pages = {}
+    verification = SITE / "google6a8cc152a0e1468a.html"
+    original = ROOT / "docs" / verification.name
+
+    if not verification.is_file() or not original.is_file():
+        errors.append("Missing Google verification file")
+    elif (verification.read_bytes() != original.read_bytes()
+          or verification.read_text(encoding="utf-8").strip()
+          != f"google-site-verification: {verification.name}"):
+        errors.append("Invalid Google verification file")
+
     for path in SITE.rglob("*.html"):
+        if path == verification:
+            continue
         page = Page(path)
         page.feed(path.read_text(encoding="utf-8"))
         pages[path.resolve()] = page
