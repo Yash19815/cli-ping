@@ -19,5 +19,7 @@ export function homeEnv(home) {
 if (!process.env.CLI_PING_TEST_HOME) {
   const fake = fs.mkdtempSync(path.join(os.tmpdir(), "cli-ping-fakehome-"));
   Object.assign(process.env, homeEnv(fake), { CLI_PING_TEST_HOME: fake });
+  // Setup must not depend on the Claude Code installed on this machine (empty: unknown version).
+  process.env.CLI_PING_CLAUDE_VERSION ??= "";
   delete process.env.CLI_PING_HOME;
 }

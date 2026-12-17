@@ -12,6 +12,8 @@ import { spawnSync } from "node:child_process";
 const SYSTEM_SID = "S-1-5-18";
 const ADMINS_SID = "S-1-5-32-544";
 const SDDL_ALIASES = { SY: SYSTEM_SID, BA: ADMINS_SID };
+// SIDs of other SDDL aliases a default DACL can name, for /remove:g; an unknown alias stays and fails verification.
+const TRUSTEE_SIDS = { OW: "S-1-3-4", CO: "S-1-3-0", BU: "S-1-5-32-545", AU: "S-1-5-11", WD: "S-1-1-0", IU: "S-1-5-4", PU: "S-1-5-32-547" };
 
 export class PrivateFileError extends Error {}
 
@@ -54,17 +56,19 @@ export function parseDacl(sddl) {
  * True only for a protected DACL whose allow entries name nobody but the user,
  * SYSTEM and Administrators, and which gives the user full control.
  */
+// SDDL writes the built-in Administrator account (RID 500) as LA.
+const isUser = (t, userSid) => t === userSid || (t === "LA" && /-500$/.test(userSid));
+const isOwnerTrustee = (t, userSid) => isUser(t, userSid) || t === SYSTEM_SID || t === ADMINS_SID;
+
 export function isPrivateDacl(sddl, userSid) {
   const dacl = parseDacl(sddl);
   if (!dacl || !dacl.protected) return false;
-  // SDDL writes the built-in Administrator account (RID 500) as LA.
-  const isUser = (t) => t === userSid || (t === "LA" && /-500$/.test(userSid));
   let userFull = false;
   for (const ace of dacl.aces) {
     if (ace.type === "D") continue; // deny entries only narrow access
     if (ace.type !== "A") return false;
-    if (!isUser(ace.trustee) && ace.trustee !== SYSTEM_SID && ace.trustee !== ADMINS_SID) return false;
-    if (isUser(ace.trustee) && ace.rights === "FA") userFull = true;
+    if (!isOwnerTrustee(ace.trustee, userSid)) return false;
+    if (isUser(ace.trustee, userSid) && ace.rights === "FA") userFull = true;
   }
   return userFull;
 }
@@ -94,6 +98,11 @@ export function protectPrivateFile(file, { run = runSystemTool } = {}) {
   const hint = `Could not restrict access to ${file}, so no secret was written. The drive may not support permissions (FAT32/exFAT, some network shares) or you may not be allowed to change them. Use a folder on an NTFS drive inside your user profile (for cli-ping's own files: set CLI_PING_HOME) and run the command again.`;
   const set = run("icacls.exe", [file, "/inheritance:r", "/grant:r", `*${sid}:F`, `*${SYSTEM_SID}:F`, `*${ADMINS_SID}:F`, "/Q"]);
   if (set?.status !== 0) throw new PrivateFileError(hint);
-  const sddl = readDacl(file, { run });
+  // /grant:r keeps other explicit entries, such as the logon-session and OWNER RIGHTS entries some
+  // tokens' default DACL gives a new file: remove them, which only narrows access to this new file.
+  let sddl = readDacl(file, { run });
+  const extra = (parseDacl(sddl)?.aces ?? []).filter((a) => a.type === "A" && !isOwnerTrustee(a.trustee, sid));
+  for (const a of extra) run("icacls.exe", [file, "/remove:g", `*${TRUSTEE_SIDS[a.trustee] || a.trustee}`, "/Q"]);
+  if (extra.length) sddl = readDacl(file, { run });
   if (!sddl || !isPrivateDacl(sddl, sid)) throw new PrivateFileError(hint);
 }

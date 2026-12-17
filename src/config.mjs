@@ -142,6 +142,7 @@ const SETTABLE = new Set([
   "dedupSeconds",
   "timeoutMs",
   "retries",
+  "waitForBackgroundTasks",
   "titleTemplate",
   "events.done",
   "events.input",

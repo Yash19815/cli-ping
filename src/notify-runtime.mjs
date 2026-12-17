@@ -19,7 +19,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const CONFIG_VERSION = 2;
-export const EVENT_KINDS = ["start", "done", "input", "error"];
+// "end" (session over) and "cancel" (turn interrupted) only clear the session's state; they never notify.
+export const EVENT_KINDS = ["start", "done", "input", "error", "end", "cancel"];
 export const PRIVACY_MODES = ["minimal", "standard", "detailed"];
 export const PRIORITIES = ["min", "low", "default", "high", "urgent"];
 
@@ -28,6 +29,13 @@ const MAX_STATE_FILES = 500;
 const MAX_DETAIL_LEN = 240;
 const MAX_AGENT_LEN = 64;
 const MAX_HISTORY = 1000;
+// A lock is recovered when its owner process is gone. Age never overrides a live owner (a paused
+// owner and a reused pid look the same); it recovers only a lock whose record names no owner.
+const LOCK_STALE_MS = 10 * 60 * 1000;
+const LOCK_WAIT_MS = 5 * 1000;
+/** withSessionLock results when the callback did not run. */
+export const LOCK_BUSY = Symbol("lock_busy");
+export const LOCK_UNAVAILABLE = Symbol("lock_unavailable");
 
 export const DEFAULTS = Object.freeze({
   privacy: "minimal",
@@ -37,6 +45,7 @@ export const DEFAULTS = Object.freeze({
   dedupSeconds: 10,
   timeoutMs: 5000,
   retries: 1,
+  waitForBackgroundTasks: true,
   titleTemplate: "{agent}",
   events: { done: true, input: true, error: true },
   priorities: { done: "default", input: "high", error: "high" },
@@ -153,6 +162,7 @@ export function normalizeConfig(raw) {
   c.dedupSeconds = pick(errors, "dedupSeconds", raw.dedupSeconds, (v) => isInt(v, 0, 3600), DEFAULTS.dedupSeconds);
   c.timeoutMs = pick(errors, "timeoutMs", raw.timeoutMs, (v) => isInt(v, 500, 15000), DEFAULTS.timeoutMs);
   c.retries = pick(errors, "retries", raw.retries, (v) => isInt(v, 0, 2), DEFAULTS.retries);
+  c.waitForBackgroundTasks = pick(errors, "waitForBackgroundTasks", raw.waitForBackgroundTasks, isBool, DEFAULTS.waitForBackgroundTasks);
   c.titleTemplate = pick(
     errors,
     "titleTemplate",
@@ -386,9 +396,11 @@ export function pruneState(stateDir, nowMs) {
   }
   files.sort((a, b) => a.mtime - b.mtime);
   // Running turns and in-flight sends are removed only once stale, never to cap the count.
-  const active = (f) => f.full.endsWith(".timer") || f.full.endsWith(".inflight");
+  const active = (f) => /\.(timer|inflight|hold|lock|recover|turns)$/.test(f.full);
   let removed = 0;
   files.forEach((f, i) => {
+    const owner = f.full.endsWith(".lock") ? readLock(f.full, nowMs)?.pid : undefined;
+    if (Number.isInteger(owner) && owner > 0 && processAlive(owner)) return; // never take a live owner's lock
     if (nowMs - f.mtime > STALE_STATE_MS || (i < files.length - MAX_STATE_FILES && !active(f))) {
       try {
         fs.unlinkSync(f.full);
@@ -401,9 +413,10 @@ export function pruneState(stateDir, nowMs) {
   return removed;
 }
 
+// A timer is "<start ms>" plus, for Claude Code, "\n<prompt_id>" of the turn it times.
 function readMs(file) {
   try {
-    const v = Number(fs.readFileSync(file, "utf8").trim());
+    const v = Number(fs.readFileSync(file, "utf8").split("\n")[0].trim());
     return Number.isFinite(v) ? v : null;
   } catch {
     return null;
@@ -430,7 +443,172 @@ function claimTimer(timerFile, lastFile) {
  */
 export function endTurn(agent, payload, homeDir) {
   const base = path.join(getStateDir(homeDir), sessionKey(agentIdFor(sanitizeAgentName(agent)), extractSessionId(payload)));
-  return claimTimer(`${base}.timer`, `${base}.last`) ?? readMs(`${base}.last`);
+  const r = withSessionLock(`${base}.lock`, () => claimTimer(`${base}.timer`, `${base}.last`) ?? readMs(`${base}.last`));
+  return typeof r === "symbol" ? null : r; // no lock, no change: the sender reports no duration
+}
+
+// ---------------------------------------------------------------------------
+// Claude Code background waits (issue #10)
+// ---------------------------------------------------------------------------
+// A Stop whose `background_tasks` lists work means the session is paused until
+// that work wakes it; empty means done (https://code.claude.com/docs/en/hooks).
+// Such a Stop is held: the logical task keeps its start and ends only at a Stop
+// that reports nothing in flight (or carries no metadata, as older versions).
+// Nothing is inferred from elapsed time or unchanged task ids: the metadata
+// cannot tell a long build from a server, so neither is declared finished.
+
+/**
+ * Whether a Stop says Claude will wake itself: background work in flight or a
+ * one-shot scheduled wakeup. Null when the metadata is missing (older Claude Code).
+ */
+export function backgroundPending(data) {
+  if (!isObj(data) || !Array.isArray(data.background_tasks)) return null;
+  if (data.background_tasks.length > 0) return true;
+  return Array.isArray(data.session_crons) && data.session_crons.some((c) => isObj(c) && c.recurring === false);
+}
+
+function readLines(file) {
+  try {
+    return fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function readJson(file) {
+  try {
+    const v = JSON.parse(fs.readFileSync(file, "utf8"));
+    return isObj(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * End a held task at its original start: later repeats of this completion see
+ * the same turn. Ordered so a crash part-way leaves the hold, which a redelivered event closes.
+ */
+function closeHold(hold, holdFile, timerFile, lastFile) {
+  const start = Number.isFinite(hold.start) ? hold.start : null;
+  try {
+    if (start !== null) writeFileAtomic(lastFile, String(start));
+    fs.rmSync(timerFile, { force: true });
+    fs.rmSync(holdFile, { force: true });
+  } catch {
+    // State is best effort.
+  }
+  return start;
+}
+
+/**
+ * A turn record: { start, prompt, cancelled } ("" when the agent gives no prompt_id), or null.
+ * The timer is the running turn; `last` is the turn that ended last (an Interrupt marks it cancelled).
+ */
+function readTurn(file) {
+  try {
+    const [ms, prompt = "", mark = ""] = fs.readFileSync(file, "utf8").split("\n");
+    const start = Number(ms.trim());
+    return { start: Number.isFinite(start) ? start : null, prompt: prompt.trim(), cancelled: mark.trim() === "cancelled" };
+  } catch {
+    return null;
+  }
+}
+
+const pauseBriefly = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0); // existence check of the one recorded owner; sends nothing
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+}
+
+function readLock(lockFile, nowMs) {
+  try {
+    const raw = fs.readFileSync(lockFile, "utf8");
+    const ageMs = nowMs - fs.statSync(lockFile).mtimeMs;
+    let pid;
+    try {
+      pid = raw.trim().startsWith("{") ? JSON.parse(raw).pid : Number(raw); // a bare pid: v2.0.1 candidates before this one
+    } catch {
+      // Unreadable: treated as owned until the backstop age.
+    }
+    return { raw, ageMs, pid };
+  } catch {
+    return null; // released meanwhile
+  }
+}
+
+/**
+ * Remove a lock judged stale, unless it changed since: the `.recover` guard
+ * lets one process at a time re-check and remove it, so a newer owner's lock is
+ * never taken. True when the stale lock was removed.
+ */
+function recoverLock(lockFile, raw, staleMs) {
+  const guard = `${lockFile}.recover`;
+  try {
+    fs.writeFileSync(guard, String(process.pid), { flag: "wx", mode: 0o600 });
+  } catch {
+    try {
+      // shortcut: a guard lives for one read and one unlink; one older than staleMs was left by a crash there, and two processes clearing it at the same instant could both recover. Upgrade to OS file locks if Node ever offers them.
+      if (Date.now() - fs.statSync(guard).mtimeMs > staleMs) fs.rmSync(guard, { force: true });
+    } catch {
+      // Gone already.
+    }
+    return false;
+  }
+  try {
+    if (fs.readFileSync(lockFile, "utf8") !== raw) return false;
+    fs.rmSync(lockFile, { force: true });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(guard, { force: true });
+  }
+}
+
+/**
+ * Run `fn` owning the session's lock, so the read-check-write of one hook
+ * process never interleaves with another's. `fn` never runs without the lock:
+ * LOCK_BUSY when a live owner keeps it past `waitMs`, LOCK_UNAVAILABLE when the
+ * state folder cannot hold one. A lock whose recorded owner process is gone is
+ * recovered at once; age recovers it (past `staleMs`) only when no owner is recorded.
+ * shortcut: a crashed owner whose pid is reused keeps the lock until that process exits;
+ * permission and failure alerts still go out meanwhile. Upgrade if Node exposes process start times.
+ */
+export function withSessionLock(
+  lockFile,
+  fn,
+  { waitMs = LOCK_WAIT_MS, staleMs = LOCK_STALE_MS, now = Date.now, pause = pauseBriefly, alive = processAlive } = {}
+) {
+  const mine = JSON.stringify({ pid: process.pid, token: crypto.randomBytes(8).toString("hex") });
+  const deadline = now() + waitMs;
+  for (;;) {
+    try {
+      fs.writeFileSync(lockFile, mine, { flag: "wx", mode: 0o600 });
+      break;
+    } catch (err) {
+      // EPERM/EBUSY: Windows reports a lock file that is being deleted this way.
+      if (!["EEXIST", "EPERM", "EBUSY"].includes(err.code)) return LOCK_UNAVAILABLE;
+      const seen = readLock(lockFile, now());
+      const gone = seen && (Number.isInteger(seen.pid) && seen.pid > 0 ? !alive(seen.pid) : seen.ageMs > staleMs);
+      if (gone && recoverLock(lockFile, seen.raw, staleMs)) continue;
+      if (now() >= deadline) return LOCK_BUSY;
+      pause();
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      if (fs.readFileSync(lockFile, "utf8") === mine) fs.rmSync(lockFile, { force: true });
+    } catch {
+      // Already gone.
+    }
+  }
 }
 
 // Upstream ids that tell one request or turn from another (any agent).
@@ -446,6 +624,8 @@ export function eventIdentity(ev, data, turnStart) {
   const d = isObj(data) ? data : {};
   const parts = [ev.kind, turnStart ?? ""];
   for (const k of REQUEST_ID_KEYS) parts.push(scalar(d[k]) ? String(d[k]) : "");
+  // A turn's completion or failure is its own: two turns can report the same start (round 4 G4).
+  if (ev.kind !== "input") parts.push(scalar(d.prompt_id) ? String(d.prompt_id) : "");
   if (ev.kind === "input") {
     for (const k of ["notification_type", "message", "title", "tool_name"]) parts.push(typeof d[k] === "string" ? d[k] : "");
     parts.push(d.tool_input === undefined ? "" : JSON.stringify(d.tool_input));
@@ -710,27 +890,143 @@ export async function notifyEvent({
   const timerFile = path.join(stateDir, `${key}.timer`);
   const lastFile = path.join(stateDir, `${key}.last`);
   const agentPrefs = config.perAgent[agentId] || {};
-
-  if (ev.kind === "start") {
-    try {
-      const keep = isObj(data) && data.preserve_existing && fs.existsSync(timerFile);
-      if (!keep) writeFileAtomic(timerFile, String(nowMs));
-    } catch {
-      // Timer is optional.
+  const finish = (result) => {
+    if (config.history.enabled) {
+      appendHistory(
+        stateDir,
+        { ts: new Date(nowMs).toISOString(), agent: agentId, event: ev.kind, sent: !!result.sent, reason: result.reason || "sent" },
+        config.history.maxEntries
+      );
     }
-    return { sent: false, skipped: false, reason: "timer_started", key };
-  }
+    return result;
+  };
 
-  // Completion ends the turn; a repeated completion or a late input uses the ended turn's start.
-  let turnStart;
-  if (ev.kind === "done" || ev.kind === "error") {
-    // `turn_started_ms` present (even null): the caller already ended the turn, see endTurn().
-    if (isObj(data) && "turn_started_ms" in data) turnStart = Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null;
-    else turnStart = claimTimer(timerFile, lastFile) ?? readMs(lastFile);
+  // Claude Code session lifecycle (docs/V2.0.1_INVESTIGATION.md, "Session lifecycle model").
+  // Three owners, each changed only by events that can be attributed to it: the turn (timer; prompt_id names
+  // every turn, automatic wakes included), the held background work (hold; it spans turns and has no upstream
+  // id) and the session (ended marker).
+  const claude = agentId === "claude" && !!ev.sessionId;
+  const holdFile = claude ? path.join(stateDir, `${key}.hold`) : "";
+  const endedFile = claude ? path.join(stateDir, `${key}.ended`) : "";
+  // Every prompt_id the session's turns carried, oldest first: what makes an event provably late. Append-only
+  // and never truncated, so a turn seen long ago stays known (round 4 G1); one short line per prompt, pruned
+  // with the session's other state after a day without events.
+  const turnsFile = claude ? path.join(stateDir, `${key}.turns`) : "";
+  const promptId = claude && typeof data?.prompt_id === "string" && /^[A-Za-z0-9-]{1,64}$/.test(data.prompt_id) ? data.prompt_id : "";
+  const early = (reason) => ({ early: { reason } });
+  // `turn_started_ms` present (even null): the caller already ended the turn, see endTurn().
+  const given = isObj(data) && "turn_started_ms" in data ? { turnStart: Number.isFinite(data.turn_started_ms) ? data.turn_started_ms : null } : null;
+  // The start an alert of this turn reports: the running turn's, else the latest ended turn's (a repeat).
+  const startOf = (timer) => (timer ? timer.start : readMs(lastFile));
+  // A terminal event is late only when it names a turn that started before the latest one; then it changes
+  // nothing (turn, hold or session). prompt_ids are unordered, so an id no prompt carried is not older. Live:
+  // /exit and /clear give SessionEnd a fresh id, and a message queued with Ctrl+Enter submits with the
+  // interrupted turn's id and stops with a new one.
+  const isLate = (turns) => !!promptId && turns.includes(promptId) && turns.at(-1) !== promptId;
+  // A turn that an Interrupt ended gets no completion.
+  const wasCancelled = (timer) => {
+    const lastTurn = timer ? null : readTurn(lastFile);
+    return !!promptId && !!lastTurn?.cancelled && lastTurn.prompt === promptId;
+  };
+  const remember = () => fs.appendFileSync(turnsFile, `\n${promptId}`, { mode: 0o600 });
+
+  // One hook process at a time per session reads and changes its state; none changes it without the lock.
+  let state = withSessionLock(path.join(stateDir, `${key}.lock`), () => {
+    const timer = readTurn(timerFile);
+    const turns = turnsFile ? readLines(turnsFile) : [];
+    const late = isLate(turns);
+    if (ev.kind === "end") {
+      if (late) return early("stale_event");
+      // The session is over (exit, /clear, /resume): a held task and the running turn end unannounced, and
+      // nothing completes until a new Start (round 4 G2: a surviving timer let a late Stop bypass the end).
+      if (holdFile) fs.rmSync(holdFile, { force: true });
+      fs.rmSync(timerFile, { force: true });
+      if (endedFile) writeFileAtomic(endedFile, String(nowMs));
+      return early("session_ended");
+    }
+    if (ev.kind === "cancel") {
+      // Interrupt ends its turn with no Stop, and nothing more: background work keeps running (observed live),
+      // so a hold keeps its start and the next Stop's background_tasks decides. Interrupt carries no background
+      // metadata, so it never starts a hold either. The ended turn is marked so a late Stop of it is stale.
+      if (late) return early("stale_event");
+      if (timer) {
+        try {
+          writeFileAtomic(lastFile, `${timer.start}\n${timer.prompt}\ncancelled`);
+          fs.rmSync(timerFile, { force: true });
+        } catch {
+          // State is best effort; a redelivered Interrupt repeats this.
+        }
+      }
+      return early("cancelled");
+    }
+    if (ev.kind === "start") {
+      // A held task keeps its start in the hold; this timer covers only the new turn.
+      if (endedFile) fs.rmSync(endedFile, { force: true });
+      try {
+        const keep = isObj(data) && data.preserve_existing && timer;
+        if (!keep) writeFileAtomic(timerFile, promptId ? `${nowMs}\n${promptId}` : String(nowMs));
+        if (promptId && turns.at(-1) !== promptId) remember();
+      } catch {
+        // Timer is optional.
+      }
+      return { early: { reason: "timer_started", key } };
+    }
+    if (ev.kind === "input") return { turnStart: startOf(timer) };
+
+    const hold = holdFile ? readJson(holdFile) : null;
+    // A completion after SessionEnd, with nothing started since, belongs to the ended session.
+    if (endedFile && !timer && !hold && fs.existsSync(endedFile)) return early("session_ended");
+    // A completion of an older turn leaves the newer running turn (and its task) alone.
+    if (late || wasCancelled(timer)) return early("stale_event");
+    if (ev.kind === "done" && holdFile && config.waitForBackgroundTasks) {
+      // Hold on evidence of pending work; keep an established hold when the evidence is
+      // missing or malformed (unknown is not "finished"). A session that never held keeps v2.0.0 behaviour.
+      const pending = backgroundPending(data);
+      if (pending === true || (pending === null && hold)) {
+        try {
+          const start = hold ? hold.start : (timer?.start ?? null);
+          // Hold first, then end the turn: a crash in between leaves both, and a redelivery holds again.
+          writeFileAtomic(holdFile, JSON.stringify({ start: Number.isFinite(start) ? start : null, at: nowMs }));
+          claimTimer(timerFile, lastFile);
+          return early(pending ? "background_wait" : "background_unknown");
+        } catch {
+          // Cannot hold without state: notify now, as v2.0.0 did.
+        }
+      }
+    }
+    // Completion ends the turn; a repeated completion uses the ended turn's start.
+    if (given) return given;
+    // A Stop here is evidence the held work finished (or the opt-out). A StopFailure ends only its turn,
+    // like an Interrupt: it says nothing about the background work, which keeps the hold.
+    if (hold && ev.kind === "done") return { turnStart: closeHold(hold, holdFile, timerFile, lastFile) };
+    const turnStart = startOf(timer);
+    if (timer) claimTimer(timerFile, lastFile);
+    return { turnStart };
+  });
+  if (state === LOCK_BUSY) {
+    // Another process owns the session's state: never change it unlocked. Permission and failure alerts
+    // need no change, so they still go out, timed from a read-only look at the same files: the same
+    // start, so the same identity (dedup) as when the lock is free, and the same stale-event rule (G4).
+    // A skipped Start still records its prompt_id: an append-only fact, so its late events stay late (A25).
+    if (ev.kind === "start" && promptId) {
+      try {
+        remember();
+      } catch {
+        // Best effort, like the timer.
+      }
+    }
+    if (ev.kind !== "input" && ev.kind !== "error") return finish(done({ reason: "state_busy" }));
+    const timer = readTurn(timerFile);
+    if (ev.kind === "error" && !given && (isLate(readLines(turnsFile)) || wasCancelled(timer))) return finish(done({ reason: "stale_event" }));
+    state = (ev.kind === "error" && given) || { turnStart: startOf(timer) };
   }
-  else turnStart = readMs(timerFile) ?? readMs(lastFile);
+  // No state folder at all: nothing can be tracked or changed, so alerts go out untimed, as v2.0.0 did.
+  if (state === LOCK_UNAVAILABLE) state = ["done", "error", "input"].includes(ev.kind) ? { turnStart: null } : early("state_unavailable");
+  if (state.early) return state.early.reason === "timer_started" ? { sent: false, skipped: false, ...state.early } : finish(done(state.early));
+  const { turnStart } = state;
+  const endMs = nowMs;
   let durationMs;
-  if (ev.kind !== "input" && turnStart !== null && nowMs >= turnStart) durationMs = nowMs - turnStart;
+  if (ev.kind !== "input" && turnStart !== null && endMs >= turnStart) durationMs = endMs - turnStart;
 
   const dedupMs = config.dedupSeconds * 1000;
   const id = dedupMs > 0 ? eventIdentity(ev, data, turnStart) : null;
@@ -742,17 +1038,6 @@ export async function notifyEvent({
     } catch {
       // Dedup is best effort.
     }
-  };
-
-  const finish = (result) => {
-    if (config.history.enabled) {
-      appendHistory(
-        stateDir,
-        { ts: new Date(nowMs).toISOString(), agent: agentId, event: ev.kind, sent: !!result.sent, reason: result.reason || "sent" },
-        config.history.maxEntries
-      );
-    }
-    return result;
   };
 
   if (agentPrefs.enabled === false) return finish(done({ reason: "agent_disabled" }));
@@ -801,7 +1086,11 @@ export async function notifyEvent({
     });
     return finish({ sent: false, skipped: false, reason: "delivery_failed", category: err?.category || "unknown" });
   } finally {
-    if (inflightFile) fs.rmSync(inflightFile, { force: true }); // a failed send can be retried
+    try {
+      if (inflightFile) fs.rmSync(inflightFile, { force: true }); // a failed send can be retried
+    } catch {
+      // No usable state folder (POSIX reports ENOTDIR, which `force` does not ignore).
+    }
   }
 }
 

@@ -159,7 +159,7 @@ function stripCliPingEntries(list) {
  * { hooks: { EventName: [ { matcher?, hooks: [{ type: "command", command }] } ] } }
  * `events` maps hook event -> { event, matcher?, timeout?, name? }.
  */
-export function planNestedSettingsHooks(filePath, events, agentName, notifyScriptPath, { jsonStdout = false } = {}) {
+export function planNestedSettingsHooks(filePath, events, agentName, notifyScriptPath, { jsonStdout = false, drop = [] } = {}) {
   const before = readTextOrNull(filePath);
   const cfg = parseJsonObject(before, filePath);
   if (cfg.hooks !== undefined && (typeof cfg.hooks !== "object" || cfg.hooks === null || Array.isArray(cfg.hooks))) {
@@ -167,7 +167,14 @@ export function planNestedSettingsHooks(filePath, events, agentName, notifyScrip
   }
   cfg.hooks = cfg.hooks || {};
 
-  for (const hookEvent of Object.keys(events)) assertHookList(filePath, hookEvent, cfg.hooks[hookEvent]);
+  for (const hookEvent of [...Object.keys(events), ...drop]) assertHookList(filePath, hookEvent, cfg.hooks[hookEvent]);
+  // `drop`: events cli-ping no longer registers here; only its own entries are removed.
+  for (const hookEvent of drop) {
+    if (cfg.hooks[hookEvent] === undefined) continue;
+    const { out } = stripCliPingEntries(cfg.hooks[hookEvent]);
+    if (out.length > 0) cfg.hooks[hookEvent] = out;
+    else delete cfg.hooks[hookEvent];
+  }
   for (const [hookEvent, spec] of Object.entries(events)) {
     const { out } = stripCliPingEntries(cfg.hooks[hookEvent]);
     const leaf = { type: "command", command: buildHookCommand(notifyScriptPath, agentName, spec.event, { jsonStdout }) };

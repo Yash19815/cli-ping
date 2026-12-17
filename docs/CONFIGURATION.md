@@ -17,6 +17,8 @@ cli-ping keeps its settings in `~/.cli-ping/config.json` (schema version 2). You
 
 Set `CLI_PING_HOME` to use a different home directory, which is useful for tests or portable setups.
 
+Setup registers Claude Code's `Interrupt` hook only for Claude Code 2.1.335 or later, which it detects with `claude --version`. If `claude` is not on `PATH` (for example, you use only an editor extension), set `CLI_PING_CLAUDE_VERSION` (such as `2.1.346`) before running setup. Set it empty to skip detection.
+
 </details>
 
 ## Keys
@@ -39,6 +41,7 @@ Set `CLI_PING_HOME` to use a different home directory, which is useful for tests
 | `quietHours.start` / `.end` | `22:00` / `07:00` | `HH:MM` | When `start` equals `end`, quiet hours are off. |
 | `quietHours.allowUrgent` | `true` | boolean | *Needs your input* alerts still arrive during quiet hours. |
 | `dedupSeconds` | `10` | 0–3600 | Identical events for the same session within this window are sent once. |
+| `waitForBackgroundTasks` | `true` | boolean | Claude Code only. While Claude reports background work in flight, *Task finished* is held; it is sent once, with the whole task's duration, at the first stop that reports nothing in flight. There is no timeout. A dev server or watcher left running therefore holds *Task finished* until it stops; permission, question and error alerts are never held. `false` sends every stop at once, as v2.0.0 did. See [AGENT_COMPATIBILITY.md](AGENT_COMPATIBILITY.md#claude-code-httpscodeclaudecomdocsenhooks). |
 | `timeoutMs` | `5000` | 500–15000 | Total time budget per notification, retries included. |
 | `retries` | `1` | 0–2 | Retries on network errors, HTTP 429 and 5xx. 401, 403 and other 4xx responses are never retried. |
 | `history.enabled` | `false` | boolean | Keeps a local log of time, agent, event and result in `~/.cli-ping/state/history.jsonl`. No message text is stored. |

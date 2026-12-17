@@ -3,7 +3,7 @@
 | State | Items |
 |---|---|
 | Implemented since the original list | OpenCode V1/V2 plugin, `COPILOT_HOME` / `CODEX_HOME` overrides, protected Windows DACLs |
-| Still needs live evidence | Gemini, Copilot, Cursor, Qoder and Pi lifecycle checks; Cursor CLI hook confirmation |
+| Still needs live evidence | Gemini, Copilot, Cursor, Qoder and Pi lifecycle checks; Cursor CLI (`cursor-agent`) and Grok Build TUI (`grok`) hook confirmation, see [#3](https://github.com/Yash19815/cli-ping/issues/3); Claude Code background-wait live qualification ([#10](https://github.com/Yash19815/cli-ping/issues/10)) |
 | Future / not planned | See the original lists below; these are intent, not commitments |
 
 The **Next (2.x)** list below records the earlier plan, not a current implementation backlog. Current evidence: [compatibility](docs/AGENT_COMPATIBILITY.md) and [remediation](docs/TARGETED_REMEDIATION.md).

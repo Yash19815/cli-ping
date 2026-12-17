@@ -81,7 +81,7 @@ npx cli-ping --dry-run        # show every file that would change, write nothing
 | OpenAI Codex CLI | ✓ | ✓ permission | — | `~/.codex/hooks.json` |
 | Gemini CLI | ✓ | ✓ | — | `~/.gemini/settings.json` |
 | GitHub Copilot CLI | ✓ | ✓ | ✓ | `~/.copilot/hooks/cli-ping.json` |
-| Cursor CLI | ✓ | — | ✓ | `~/.cursor/hooks.json` |
+| Cursor (desktop agent; CLI unconfirmed) | ✓ | — | ✓ | `~/.cursor/hooks.json` |
 | Qoder CLI | ✓ | ✓ | — | `~/.qoder/settings.json` |
 | OpenCode | ✓ | ✓ permission | ✓ | `~/.config/opencode/plugins/cli-ping.js` |
 | Pi Coding Agent | ✓ | ✓ | — | `~/.pi/agent/extensions/cli-ping.js` |
